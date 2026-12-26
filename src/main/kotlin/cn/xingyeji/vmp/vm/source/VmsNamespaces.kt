@@ -88,7 +88,7 @@ internal class VmsNamespaces {
                 }
             } else token.text
             if (word != token.text) declarations[i] = word
-            if (braces == 0 && (word == "fun" || !functions && word in setOf("struct", "enum", "const", "global"))) {
+            if (braces == 0 && (word == "fun" || !functions && word in setOf("struct", "class", "enum", "const", "global"))) {
                 var nameIndex = i + 1
                 if (word == "fun" && next.text == "<") {
                     while (nameIndex < tokens.lastIndex && tokens[nameIndex].text != ">") nameIndex++
@@ -106,8 +106,8 @@ internal class VmsNamespaces {
                     if (modifier == "private") hidden += name
                 }
             }
-            if (word == "{") braces++
-            if (word == "}" && braces > 0) braces--
+            if (word == "{" || word == "(") braces++
+            if ((word == "}" || word == ")") && braces > 0) braces--
         }
     }
 
@@ -173,6 +173,8 @@ internal class VmsNamespaces {
                 }
                 if (token.text == "struct" || token.text == "enum") fields = true
                 if (token.text == "}") fields = false
+                val fieldName = tokens.getOrNull(i)?.text == ":" &&
+                    (fields || tokens.getOrNull(i - 2)?.text in setOf("val", "var"))
                 val binding = names[token.text]
                 val afterDot = tokens.getOrNull(i - 2)?.text == "."
                 if (!afterDot && binding != null && binding.member == null && tokens.getOrNull(i)?.text == ".") {
@@ -180,10 +182,10 @@ internal class VmsNamespaces {
                         ?: token.fail("Expected member name after '${token.text}.'")
                     result += member.copy(text = exported(binding.module, member, token.text))
                     i += 2
-                } else if (!afterDot && token.text in selected && !(fields && tokens.getOrNull(i)?.text == ":")) {
+                } else if (!afterDot && token.text in selected && !fieldName) {
                     result += token.copy(text = selected.getValue(token.text))
                 } else if (token.text in own.names && token.text != "main" && !afterDot &&
-                    !(fields && tokens.getOrNull(i)?.text == ":")) {
+                    !fieldName) {
                     val name = qualified(file, token.text)
                     result += if (name == token.text) token else token.copy(text = name)
                 } else if (file in implicit && !afterDot &&

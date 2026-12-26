@@ -13,7 +13,7 @@ from urllib.request import url2pathname
 
 COMPILER = sys.argv[1:5]
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
-KEYWORDS = "public private import as fun const global struct enum lambda let val var return if else when for in while do switch case default break continue true false Int String Bool Array Fn Long Float".split()
+KEYWORDS = "public private import as fun const global struct class enum lambda let val var return if else when for in while do switch case default break continue true false Int String Bool Array Fn Long Float".split()
 
 
 OPERATORS = re.compile(r"!in\b|>>>=?|>>=?|<<=?|=>|->|[!<>=+*/%&|^-]=|&&|[|][|]|[+][+]|--|[=+*/%&|^?-]")
@@ -242,7 +242,7 @@ def diagnostics(uri, source, imports, root):
 
 
 def symbols(source, position=None):
-    kinds = {"struct": 23, "enum": 10, "fun": 12, "let": 13, "var": 13, "val": 14, "const": 14, "global": 13}
+    kinds = {"class": 5, "struct": 23, "enum": 10, "fun": 12, "let": 13, "var": 13, "val": 14, "const": 14, "global": 13}
     try:
         masked = "".join(re.sub(r"[^\n]", " ", part) if part.startswith(("#", "//", "/*", "'", '"', 'f"'))
                          else part for part in pieces(source))
@@ -252,7 +252,7 @@ def symbols(source, position=None):
     # Each block gets its own symbol table. Leaving it restores the outer bindings.
     scopes = [{}]
     visible = None
-    pattern = r"[{}]|\b(fun|struct|enum|let|const|global|val|var)\s+(?:<[^>]+>\s*)?([a-zA-Z_]\w*)"
+    pattern = r"[{}]|\b(fun|struct|class|enum|let|const|global|val|var)\s+(?:<[^>]+>\s*)?([a-zA-Z_]\w*)"
     for row, line in enumerate(masked.split("\n")):
         for match in re.finditer(pattern, line):
             offset = match.start(2) if match[2] else match.start()

@@ -114,7 +114,7 @@ internal class Compiler(
         val required = parameters.count { it.defaultStart == null }
         val runtimeDefaults = parameters.any { it.defaultStart != null && it.constant == null }
     }
-    internal data class Field(val name: String, val type: String)
+    internal data class Field(val name: String, val type: String, val readOnly: Boolean)
     internal var resultType: String? = null
     internal data class Release(val keyword: Token, val function: Token?)
     internal data class Local(
@@ -184,8 +184,8 @@ internal class Compiler(
 
     fun compile(): VmAssembly {
         for (unit in units) for (i in 0 until unit.size - 2) {
-            if (unit[i].text in listOf("struct", "enum") && unit[i + 1].text.firstOrNull()?.isNameStart() == true &&
-                unit[i + 2].text in listOf("{", "<")) {
+            if (unit[i].text in listOf("struct", "class", "enum") && unit[i + 1].text.firstOrNull()?.isNameStart() == true &&
+                (unit[i + 2].text in listOf("{", "<") || unit[i].text == "class" && unit[i + 2].text == "(")) {
                 val type = unit[i + 1]
                 if (type.text in primitiveTypes || type.text in records || type.text in enums) {
                     type.fail("Duplicate type '${type.text}'")
@@ -208,7 +208,8 @@ internal class Compiler(
             typed = checkTypes(unit)
             while (true) {
                 when {
-                    match("struct") -> recordDeclaration()
+                    match("struct") -> recordDeclaration(false)
+                    match("class") -> recordDeclaration(true)
                     match("enum") -> enumDeclaration()
                     match("global") -> globalDeclaration(false)
                     match("const") -> globalDeclaration(true)
@@ -389,20 +390,23 @@ internal class Compiler(
         }
     }
 
-    internal fun recordDeclaration() {
+    private fun recordDeclaration(constructor: Boolean) {
         val type = name()
         generics = typeParameters()
-        expect("{")
+        expect(if (constructor) "(" else "{")
+        val close = if (constructor) ")" else "}"
         val fields = mutableListOf<Field>()
-        if (current.text != "}") {
+        if (current.text != close) {
             do {
+                val readOnly = constructor && match("val")
+                if (constructor && !readOnly && !match("var")) current.fail("Expected val or var before field")
                 val field = name()
                 if (fields.any { it.name == field.text }) field.fail("Duplicate field '${field.text}'")
                 expect(":")
-                fields += Field(field.text, typeName())
-            } while (match(",") && current.text != "}")
+                fields += Field(field.text, typeName(), readOnly)
+            } while (match(",") && current.text != close)
         }
-        expect("}")
+        expect(close)
         match(";")
         records[type.text] = fields
         generics = emptyList()
@@ -424,7 +428,7 @@ internal class Compiler(
             val start = pos
             while (current.text != ";" && current.text.isNotEmpty()) {
                 if (current.line > tokens[pos - 1].line &&
-                    current.text in listOf("fun", "global", "const", "struct", "enum")) break
+                    current.text in listOf("fun", "global", "const", "struct", "class", "enum")) break
                 pos++
             }
             // Constant evaluation and type inference share a semicolon-delimited slice.

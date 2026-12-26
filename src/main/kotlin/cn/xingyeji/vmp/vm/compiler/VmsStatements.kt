@@ -208,7 +208,7 @@ internal fun Compiler.assignment() {
     if (indexed) {
         emit(token, variable.load, variable.index)
         while (true) {
-            access = subscript(target)
+            access = subscript(target, assignment = true)
             target = access.type
             if (current.text != "[" && current.text != ".") break
             emit(token, access.read, access.operand)

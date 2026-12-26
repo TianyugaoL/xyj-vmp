@@ -10,6 +10,37 @@ import kotlin.random.Random
 import kotlin.test.*
 
 class OptimizerTest {
+    @Test fun classFieldsRespectMutabilityAndModuleBoundaries() {
+        val root = kotlin.io.path.createTempDirectory("xyj-classes").toFile()
+        try {
+            root.resolve("model.xyj").writeText("""
+                class Counter<T>(val key: T, var count: Int,)
+                class Group(val item: Counter<Int>)
+                fun create() = Group(Counter(7, 1))
+            """.trimIndent())
+            val entry = root.resolve("main.xyj")
+            for (compiler in listOf(plain, fast)) {
+                entry.writeText("""
+                    import model
+                    fun main() {
+                        val group: model.Group = model.create()
+                        group.item.count += 34
+                        return group.item.key + group.item.count
+                    }
+                """.trimIndent())
+                val program = compiler.compile(entry)
+                assertEquals(42, vm.run(VmProgram.fromByteArray(program.toByteArray())))
+                for (assignment in listOf("item.key = 1", "item.key++", "item = model.Counter(2, 3)")) {
+                    entry.writeText("import model\nfun main() { val g = model.create(); g.$assignment; return 0 }")
+                    assertContains(assertFails { compiler.compile(entry) }.message.orEmpty(), "val field")
+                }
+                assertFails { compiler.compile("class Bad(x: Int)\nfun main() = 0") }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun signedImmediateArithmeticMatchesPlainExpressionsAndPreservesCalls() {
         for ((symbol, opcode) in listOf("+" to "ADDI", "-" to "SUBI", "*" to "MULI")) {
             for (constant in listOf(-65, -3, 63, 64, Int.MAX_VALUE)) {

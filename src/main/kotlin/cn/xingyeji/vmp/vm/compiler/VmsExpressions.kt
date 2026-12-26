@@ -277,7 +277,7 @@ internal data class Subscript(val type: String?, val field: Int? = null) {
     val operand get() = field ?: 0
 }
 
-internal fun Compiler.subscript(owner: String?): Subscript {
+internal fun Compiler.subscript(owner: String?, assignment: Boolean = false): Subscript {
     if (match("[")) {
         if (owner?.substringBefore('<') in records) current.fail("Access struct members by name")
         checkType(current, "Int", expression())
@@ -291,6 +291,9 @@ internal fun Compiler.subscript(owner: String?): Subscript {
     val fields = records[base] ?: member.fail("Expected a struct before '${member.text}'")
     val index = fields.indexOfFirst { it.name == member.text }
     if (index < 0) member.fail("Unknown field '${member.text}' on $owner")
+    if (assignment && fields[index].readOnly && current.text != "[" && current.text != ".") {
+        member.fail("Cannot assign to val field '${member.text}'")
+    }
     if (!optimize) emit(member, VmCode.PUSH, index)
     val bindings = recordParams[base].orEmpty().zip(checkNotNull(owner).arguments()).toMap()
     return Subscript(fields[index].type.specialize(bindings), if (optimize) index else null)

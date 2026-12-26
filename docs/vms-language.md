@@ -517,3 +517,20 @@ fun test_add() {
 | 调用深度 | 由 `--max-depth` / `maxCallDepth` 限制 |
 
 语法错误通常带源文件、行号和列号；运行时错误包括断言失败、除零、栈溢出/下溢、局部变量越界、数组句柄无效、下标越界、非法 Unicode 和资源耗尽。
+
+## 带构造参数的数据类
+
+在函数之前声明数据类，参数按声明顺序传入。字段必须标注类型和 `val` 或 `var`。末尾可保留逗号。
+
+```xyj
+class Counter<T>(val key: T, var count: Int)
+class Group(val item: Counter<Int>)
+
+fun main() {
+    val group = Group(Counter(7, 1))
+    group.item.count += 34
+    return group.item.key + group.item.count
+}
+```
+
+结果为 42。`val` 只禁止重新绑定字段，引用对象内部的可写字段和数组元素仍能修改。`group.item = ...` 和 `group.item.key++` 在编译期报错。类可以从其他文件导入，支持泛型，沿用结构体的字段布局和句柄语义。现有 `struct` 字段仍然可写。当前只支持主构造参数和数据字段，行为写成接收实例参数的普通函数，不支持继承、成员方法或自动生成的值相等比较。
