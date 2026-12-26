@@ -11,6 +11,107 @@ class FrameTest {
     private val assembler = VmAssembler()
     private val sum = assembler.assemble(File("src/test/fixtures/recursive-sum.vmasm").readText())
 
+    @Test fun expandedFramesPreserveArgumentsAndClearReusedSlotsAcrossSharedCalls() {
+        val source = """
+            MANAGE
+            PUSH 7
+            CALL f
+            PUSH 9
+            CALL f
+            ADD
+            RET
+            f: ENTER 1
+            CALL shared
+            LOAD 0
+            ADD
+            RET
+            shared: FRAME 64
+            LOAD 63
+            LOAD 0
+            STORE 63
+            RET
+        """.trimIndent()
+        for (body in listOf(source, source.replace("shared: FRAME 64", "shared: FRAME 32\nFRAME 64"))) {
+            val code = assembler.assemble(body)
+            for (limit in 1..32) {
+                val machine = VmMachine(limit, 8)
+                val running = machine.debug(code)
+                val stepping = machine.debug(code)
+                val expected = runCatching { stepping.resume().result }
+                val actual = runCatching { running.finish() }
+                assertEquals(expected.exceptionOrNull()?.message, actual.exceptionOrNull()?.message)
+                assertEquals(expected.getOrNull(), actual.getOrNull())
+                assertEquals(stepping.snapshot(), running.snapshot())
+                assertEquals(stepping.backtrace(), running.backtrace())
+                assertEquals(stepping.stats(), running.stats())
+                if (limit == 32) assertEquals(16, actual.getOrThrow())
+            }
+        }
+    }
+
+    @Test fun recursiveExpansionsKeepSuspendedLocalsAndClearNewSlots() {
+        val program = assembler.assemble("""
+            PUSH 5
+            CALL f
+            PUSH 5
+            CALL f
+            ADD
+            RET
+            f: ENTER 1
+            FRAME 32
+            LOAD 31
+            PUSH 0
+            ASSERT_EQ
+            LOAD 0
+            STORE 31
+            FRAME 64
+            LOAD 63
+            PUSH 0
+            ASSERT_EQ
+            LOAD 31
+            STORE 63
+            LOAD 0
+            JZ done
+            LOAD 0
+            PUSH 1
+            SUB
+            CALL f
+            LOAD 63
+            ADD
+            RET
+            done: LOAD 63
+            RET
+        """.trimIndent())
+        val machine = VmMachine(500, 32)
+        val fast = machine.debug(program)
+        val debug = machine.debug(program)
+        assertEquals(30, fast.finish())
+        assertEquals(debug.resume(), fast.snapshot())
+        assertEquals(debug.stats(), fast.stats())
+    }
+
+    @Test fun narrowerCallsCannotSeeSlotsFromAPreviousWideFrame() {
+        val prefix = "PUSH 7\n".repeat(11) + "CALL wide\nDROP\nCALL small\nRET\nwide: ENTER 11\nLOAD 10\nRET\nsmall: ENTER 0\n"
+        val machine = VmMachine(100, 20)
+        for (body in listOf("LOAD 10", "PUSH 1\nSTORE 10\nLOAD 0")) {
+            val program = assembler.assemble(prefix + body + "\nRET")
+            val running = machine.debug(program)
+            val stepping = machine.debug(program)
+            assertFailsWith<IllegalArgumentException> { running.finish() }
+            assertFailsWith<IllegalArgumentException> { stepping.resume() }
+            assertEquals(10, running.snapshot().locals.size)
+            assertEquals(10, running.snapshot().operand)
+            assertEquals(stepping.snapshot(), running.snapshot())
+            assertEquals(stepping.stats(), running.stats())
+        }
+        val expanded = assembler.assemble(prefix + "FRAME 11\nLOAD 10\nRET")
+        val running = machine.debug(expanded)
+        val stepping = machine.debug(expanded)
+        assertEquals(0, running.finish())
+        assertEquals(stepping.resume(), running.snapshot())
+        assertEquals(stepping.stats(), running.stats())
+    }
+
     @Test fun reusedFramesClearLocalsAndHideInactiveCalls() {
         val program = VmBuilder().push(7).call("outer").call("empty").add().ret()
             .label("outer").enter(1).load(0).call("inner").ret()

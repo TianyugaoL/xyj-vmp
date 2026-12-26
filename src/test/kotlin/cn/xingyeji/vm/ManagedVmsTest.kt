@@ -10,6 +10,65 @@ import cn.xingyeji.vmp.vm.runtime.VmHeap
 import kotlin.test.*
 
 class ManagedVmsTest {
+    @Test fun repeatedCollectionsKeepOnlyTheCurrentChildAcrossBusyAndSparseCycles() {
+        val heap = VmHeap(256)
+        val parent = heap.allocate(1)
+        var previous = 0
+        repeat(100) { round ->
+            val child = heap.allocate(1)
+            heap.set(child, 0, round)
+            heap.set(parent, 0, child, reference = true)
+            repeat(if (round % 10 == 9) 1 else 60) { heap.allocate(0) }
+            heap.mark(parent)
+            heap.sweep()
+            assertEquals(4, heap.used)
+            assertEquals(round, heap.get(heap.get(parent, 0), 0))
+            if (previous != 0) assertFailsWith<IllegalArgumentException> { heap.array(previous) }
+            previous = child
+        }
+    }
+
+    @Test fun retainedChildMatchesSteppingDuringFrequentCollections() {
+        val code = VmAssembler().assemble("""
+            MANAGE
+            PUSH 1
+            ALLOC
+            STORE 2
+            LOAD 2
+            PUSH 0
+            PUSH 2
+            ALLOC
+            ASET
+            loop: PUSH 0
+            ALLOC
+            DROP
+            LOAD 0
+            PUSH 1
+            SUB
+            STORE 0
+            LOAD 0
+            JZ end
+            JMP loop
+            end: LOAD 2
+            PUSH 0
+            AGET
+            LEN
+            RET
+        """.trimIndent())
+        // The 60th allocation triggers collection at step 601.
+        for (limit in listOf(599, 600, 601, 602, 10_000)) {
+            val machine = VmMachine(limit, 16)
+            val fast = machine.debug(VmProgram.fromByteArray(code.toByteArray()), intArrayOf(800), VmEnvironment(64))
+            val debug = machine.debug(code, intArrayOf(800), VmEnvironment(64))
+            val expected = runCatching { debug.resume().result }
+            val actual = runCatching { fast.finish() }
+            assertEquals(expected.exceptionOrNull()?.message, actual.exceptionOrNull()?.message)
+            assertEquals(debug.snapshot(), fast.snapshot())
+            assertEquals(debug.stats(), fast.stats())
+            if (limit == 10_000) assertEquals(2, actual.getOrThrow())
+        }
+    }
+
     @Test fun collectionTracesSharedCyclesAcrossTableGrowthAndShrinkage() {
         val heap = VmHeap(4096)
         val root = heap.allocate(128)

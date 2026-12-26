@@ -270,12 +270,19 @@ internal fun Compiler.isLengthProperty(owner: String?, member: String): Boolean 
     else -> false
 }
 
-internal fun Compiler.subscript(owner: String?): String? {
+// Dynamic subscripts leave the index on the stack. Optimized fields encode it in the instruction.
+internal data class Subscript(val type: String?, val field: Int? = null) {
+    val read get() = if (field == null) VmCode.AGET else VmCode.GETFIELD
+    val write get() = if (field == null) VmCode.ASET else VmCode.SETFIELD
+    val operand get() = field ?: 0
+}
+
+internal fun Compiler.subscript(owner: String?): Subscript {
     if (match("[")) {
         if (owner?.substringBefore('<') in records) current.fail("Access struct members by name")
         checkType(current, "Int", expression())
         expect("]")
-        return elementType(current, owner)
+        return Subscript(elementType(current, owner))
     }
     expect(".")
     val member = name()
@@ -284,9 +291,9 @@ internal fun Compiler.subscript(owner: String?): String? {
     val fields = records[base] ?: member.fail("Expected a struct before '${member.text}'")
     val index = fields.indexOfFirst { it.name == member.text }
     if (index < 0) member.fail("Unknown field '${member.text}' on $owner")
-    emit(member, VmCode.PUSH, index)
+    if (!optimize) emit(member, VmCode.PUSH, index)
     val bindings = recordParams[base].orEmpty().zip(checkNotNull(owner).arguments()).toMap()
-    return fields[index].type.specialize(bindings)
+    return Subscript(fields[index].type.specialize(bindings), if (optimize) index else null)
 }
 
 internal fun Compiler.construct(token: Token, fields: List<Compiler.Field>): String {
@@ -297,12 +304,12 @@ internal fun Compiler.construct(token: Token, fields: List<Compiler.Field>): Str
     for ((i, field) in fields.withIndex()) {
         if (i > 0) expect(",")
         emit(token, VmCode.DUP)
-        emit(token, VmCode.PUSH, i)
+        if (!optimize) emit(token, VmCode.PUSH, i)
         val argument = current
         val actual = expression()
         if (params.isEmpty()) checkType(argument, field.type, actual)
         else bindings.bind(argument, field.type, actual ?: argument.fail("Unknown generic argument"))
-        emit(token, VmCode.ASET)
+        if (optimize) emit(token, VmCode.SETFIELD, i) else emit(token, VmCode.ASET)
     }
     if (fields.isEmpty()) expect(")") else endArguments()
     bindings.finish(token)
@@ -648,8 +655,9 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
                 continue
             }
         }
-        type = subscript(type)
-        emit(index, VmCode.AGET)
+        val access = subscript(type)
+        type = access.type
+        emit(index, access.read, access.operand)
     }
     return type
 }

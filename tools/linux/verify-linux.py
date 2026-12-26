@@ -1,9 +1,10 @@
-"""Exercise the Linux archive in isolation. Invoked by Gradle's verifyLinux task."""
+"""Inspect a Linux distribution on any host, or run the full Linux release checks."""
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import stat
 import subprocess
@@ -19,33 +20,94 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def unpack(archive, work):
+SCORE_SOURCE = Path(__file__).resolve().parents[2] / "src/test/fixtures/Score.java"
+
+
+def check_archive(archive):
     scripts = {"vmp/bin/vmp", "vmp/smoke-linux.sh"}
+    required = scripts | {
+        "vmp/README.md", "vmp/docs/README.md", "vmp/examples/main.xyj",
+        "vmp/examples/ledger/main.xyj", "vmp/examples/ledger/transactions.csv",
+        "vmp/tools/BENCHMARK.md", "vmp/tools/benchJava/MethodBench.java",
+        "vmp/tools/benchJava/VmpBench.java", "vmp/tools/benchJava/RuntimeBench.java",
+    }
     seen = set()
+    files = set()
+    links = []
+    headings = {}
+    runtimes = []
+    classpath = set()
+    # Read members in order. Linux paths must remain case-sensitive on Windows.
     with tarfile.open(archive, "r:gz") as package:
         for member in package:
-            path = Path(member.name)
-            require(path.parts[:1] == ("vmp",) and ".." not in path.parts, f"Invalid path {path}")
+            path = PurePosixPath(member.name)
+            require(path.parts[:1] == ("vmp",) and ".." not in path.parts
+                    and str(path) == member.name and "\\" not in member.name, f"Invalid path {path}")
             require(member.isfile() or member.isdir(), f"Unexpected entry {path}")
             require(path not in seen, f"Duplicate entry {path}")
             seen.add(path)
             mode = 0o755 if member.isdir() or member.name in scripts else 0o644
             require(stat.S_IMODE(member.mode) == mode, f"Wrong permissions on {path}: {member.mode:o}")
+            if member.isdir():
+                continue
+            files.add(member.name)
+            if member.name in scripts:
+                data = package.extractfile(member).read()
+                require(data.startswith(b"#!") and b"\r" not in data, f"Invalid Unix script: {path}")
+                if member.name == "vmp/bin/vmp":
+                    # Parse Gradle's Unix launcher without evaluating any shell code.
+                    entries = re.findall(r"^CLASSPATH=(.*)$", data.decode("utf-8"), re.MULTILINE)
+                    require(len(entries) == 1, "Expected one launcher CLASSPATH")
+                    for item in entries[0].split(":"):
+                        require(re.fullmatch(r"\$APP_HOME/lib/[^/\s]+\.jar", item),
+                                f"Invalid launcher classpath entry: {item}")
+                        classpath.add("vmp/" + item.removeprefix("$APP_HOME/"))
+            elif path.suffix == ".md":
+                text = package.extractfile(member).read().decode("utf-8")
+                headings[member.name] = {
+                    re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+                    for title in re.findall(r"^#{1,6} +(.+)$", text, re.MULTILINE)
+                }
+                for link in re.findall(r"\]\(([^)]*)\)", text):
+                    require(link.strip(), f"Empty link in {path}")
+                    if "://" not in link:
+                        links.append((path, link))
+            elif path.parent == PurePosixPath("vmp/lib") and path.match("vmp-*.jar"):
+                runtimes.append(member.name)
+                check_runtime(package.extractfile(member).read())
+    require(required <= files, f"Missing package files: {sorted(required - files)}")
+    require(len(runtimes) == 1, f"Expected one VMP runtime JAR, found {runtimes}")
+    require(classpath <= files, f"Missing launcher dependencies: {sorted(classpath - files)}")
+    require(runtimes[0] in classpath, "VMP runtime missing from launcher classpath")
+    require(any(name.startswith("vmp/lib/kotlin-stdlib-") for name in classpath),
+            "Kotlin standard library missing from launcher classpath")
+    for doc, link in links:
+        target, _, anchor = link.partition("#")
+        resolved = posixpath.normpath(str(doc.parent / target)) if target else str(doc)
+        require(resolved in files, f"Broken link in {doc}: {link}")
+        if anchor and resolved in headings:
+            require(anchor in headings[resolved], f"Missing heading in {doc}: {link}")
+    print(f"PASS Linux archive: {len(files)} files, {len(links)} local links, script and JAR permissions")
+
+
+def unpack(archive, work):
+    check_archive(archive)
     subprocess.run(["tar", "-xzf", archive, "-C", work], check=True)
-    root = work / "vmp"
-    runtime, = (root / "lib").glob("vmp-*.jar")
-    with zipfile.ZipFile(runtime) as jar:
-        require("vmp/runtime/classes.dex" in jar.namelist(), "Missing embedded DEX runtime")
+    return work / "vmp"
+
+
+def check_runtime(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as jar:
+        required = {"vmp/runtime/classes.dex", "vmp/editor.py", "vmp/version.txt",
+                    "cn/xingyeji/vmp/MainKt.class"}
+        required.update(f"vmp/stdlib/{name}.xyj" for name in
+                        ("array", "csv", "deque", "functional", "map", "math", "text"))
+        missing = required.difference(jar.namelist())
+        require(not missing, f"Missing runtime entries: {sorted(missing)}")
+        require(jar.testzip() is None, "Damaged runtime JAR")
         for entry in jar.infolist():
             mode = 0o755 if entry.is_dir() else 0o644
             require(stat.S_IMODE(entry.external_attr >> 16) == mode, f"Wrong mode in JAR: {entry.filename}")
-    for doc in root.rglob("*.md"):
-        for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8")):
-            target = link.split("#")[0]
-            if target and "://" not in target:
-                file = (doc.parent / target).resolve()
-                require(root in file.parents and file.is_file(), f"Broken link in {doc.name}: {link}")
-    return root
 
 
 def verify_editor(vm, work, run):
@@ -146,8 +208,18 @@ def verify(root, work, d8):
     smoke = run(root / "smoke-linux.sh")
     require(smoke and smoke[-1] == "VMP smoke test passed", smoke)
     for level in ("-O0", "-O1"):
-        results = run(vm, "test", level, "--check-heap", examples / "main.xyj")
-        require(results[-1] == "Tests: passed=4 failed=0 errors=0", results)
+        results = run(vm, "test", level, "--check-heap", examples)
+        require(results and results[-1] == "Tests: passed=7 failed=0 errors=0", results)
+        ledger = examples / "ledger"
+        report = run(vm, "run", level, "--quiet", "--verify", "--input", ledger / "transactions.csv",
+                     ledger / "main.xyj", "--", "2026-05")
+        require(report == [
+            "type,category,transactions,income,expense,net",
+            "category,Salary,1,5200.00,0.00,5200.00",
+            'category,"Food, groceries",2,2.10,82.35,-80.25',
+            "category,Transit,2,0.00,24.50,-24.50",
+            "total,,5,5202.10,106.85,5095.25",
+        ], f"Unexpected ledger report at {level}: {report}")
     run(vm, "test", "--min-coverage", "70", examples / "main.xyj")
     run(vm, "test", "--exact", "test_loops", "--min-coverage", "100", examples / "main.xyj",
         status=1, diagnostic="LOW COVERAGE")
@@ -155,7 +227,7 @@ def verify(root, work, d8):
 
     verify_editor(vm, work, run)
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
-    run(jdk / "javac", "-encoding", "UTF-8", "-d", "classes", Path(__file__).resolve().parents[1] / "src/test/fixtures/Score.java")
+    run(jdk / "javac", "-encoding", "UTF-8", "-d", "classes", SCORE_SOURCE)
     run(jdk / "jar", "--create", "--file", "score.jar", "--main-class", "demo.Score", "-C", "classes", ".")
     run(jdk / "java", "-cp", d8, "com.android.tools.r8.D8", "--release", "--min-api", "21",
         "--thread-count", "1", "--output", ".", "score.jar")
@@ -198,4 +270,9 @@ def main(archive, d8, reports):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--archive-only":
+        check_archive(Path(sys.argv[2]))
+    elif len(sys.argv) == 4:
+        main(Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]))
+    else:
+        raise SystemExit("Usage: verify-linux.py --archive-only ARCHIVE | ARCHIVE D8_CLASSPATH REPORTS")

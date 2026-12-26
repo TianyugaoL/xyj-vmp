@@ -3,7 +3,7 @@
 本文记录按功能重新划分后的源码结构、包依赖和后续维护约定。
 历史说明（2026-12-19，提交 `b8ae8c0`）。当时的重构只调整文件位置、包声明、`import` 以及拆分类时必需的可见性，没有改变指令语义、编译结果、命令行参数、输出文本或测试断言。
 
-完整的中文项目文档导航见 [docs/README.md](README.md)。
+首次阅读可从[各模块介绍](MODULES.md)了解调用流程和测试入口。完整的中文项目文档导航见 [docs/README.md](README.md)。
 
 ## 设计原则
 
@@ -44,6 +44,8 @@ src/main/kotlin/cn/xingyeji/vmp/
     ├── model/
     │   ├── VmCode.kt               Op 操作码常量与 VmCode 枚举
     │   ├── VmProgram.kt            字节码容器、校验与 VMP 二进制格式
+    │   ├── VmReturnFlow.kt         追踪直接调用的返回路径和受影响的调用点
+    │   ├── VmReferenceState.kt     操作数栈与局部槽的引用检查、分支合并和栈重排
     │   ├── VmStackVerifier.kt      可达控制流、单帧栈高度和调用约定验证
     │   ├── VmBuilder.kt            程序构建器
     │   ├── VmAssembly.kt           VmLocal、函数表条目 VmFunction 与带源码信息的 VmAssembly
@@ -149,7 +151,7 @@ Gradle 启动类为 `cn.xingyeji.vmp.MainKt`。测试包沿用 `cn.xingyeji.vm`�
 - `src/main/resources/vmp/stdlib/`：包含 7 个内置模块。相邻的 `editor.py` 为格式化和 LSP 提供实现，`version.txt` 在构建时填入项目版本。
 - `examples/main.xyj` 是单文件教程。[Ledger](../examples/ledger/README.md) 是多模块项目。测试专用输入保存在 `src/test/fixtures/`。
 - `src/test/kotlin/cn/xingyeji/vm/`：Kotlin 测试，按测试类组织。
-- `tools/`：打包脚本、Linux 自检与发行验收脚本。`tools/bench/` 存放独立负载。
+- `tools/`：`tools/pack/` 保存源码打包脚本，`tools/linux/` 保存发行包检查和自检脚本。[基准测试](../tools/BENCHMARK.md)使用 `tools/bench/` 的 XYJ 负载和 `tools/benchJava/` 的 Java 程序。
 - `docs/`：中文使用指南、语言与实现文档。
 
 ## 后续维护约定

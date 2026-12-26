@@ -245,7 +245,8 @@ class BytecodeTest {
             assertFailsWith<IllegalArgumentException> { VmProgram.fromByteArray(bytes) }
             assertFailsWith<IllegalArgumentException> { VmProgram.inspect(bytes) }
         }
-        reject(99, 0)
+        reject(0x6f, 0) // Unassigned opcode below the short forms.
+        reject(VmCode.JEQ.code, 1, 0)
         reject(0x70, 0)
         reject(0, 0x90)
         reject(VmCode.JMP.code, 1, 0)

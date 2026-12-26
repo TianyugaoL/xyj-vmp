@@ -62,6 +62,9 @@ fun main() {
 ## 检查与排错
 
 - `check` 加载并检查输入，`verify` 额外分析操作数栈高度与调用约定。`run --verify` 通过验证后才打开程序输入输出。
+- `verify --locals` 还会检查每条可达路径上的局部槽读写，按入口没有整数参数计算。若程序需要从命令行取得参数，用 `run --verify-locals` 按实际整数参数个数检查。它包含栈验证，失败时不会打开程序的输入输出文件。
+- `verify --refs` 和 `run --verify-refs` 会检查局部槽边界，并拒绝把明确的整数等标量用作堆引用。检查会沿直接调用追踪参数和返回值。可与赋值检查组合，例如 `vmp verify --refs --assigned examples/main.xyj`。
+- `verify --assigned` 和 `run --verify-assigned` 在边界检查基础上，要求每次读取局部槽之前，所有可达路径都已通过参数或 `STORE` 写入该槽。程序有意依赖默认零值时，继续使用 `--locals` 或 `--verify-locals`。
 - `run --stats` 将执行计数写到标准错误。需要限制资源时使用 `run --sandbox`，默认上限为 1,000 万步、65,536 个栈槽、8,192 层调用和 1,048,576 个堆槽。该选项不提供进程隔离。
 - `debug` 和开启覆盖率的源码运行默认用 `-O0`，其他源码命令默认用 `-O1`。已编译的 `.vmp` 保留生成时的优化结果。
 - `test --check-heap examples` 递归运行成绩统计和账本共 7 个测试。`test --exact test_loops examples/main.xyj` 只执行循环测试。
@@ -83,6 +86,51 @@ fun main() {
 
 格式化和 LSP 需要 Python 3.9 或更高版本。迁移旧源码时，将源文件和导入路径统一改为 `.xyj`，移除文件开头的类型检查指令，函数声明使用 `fun`。递归函数请显式写出返回类型。详见[单文件教程](docs/examples.md)、[类型与工具](docs/xyj-types.md)、[标准库](docs/stdlib.md)、[方法保护](docs/method-protection.md)和[完整文档](docs/README.md)。
 
+## 打包源码和 Git 仓库
+
+在源码仓库中准备 Git 和 Python 3.9 或更高版本。打包时暂停提交、切换分支和文件编辑。脚本无需 Gradle 或 JDK。
+
+**Windows PowerShell**
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\pack\pack.ps1
+```
+
+**Linux**
+
+```sh
+bash tools/pack/pack.sh
+```
+
+两端也可直接用 Python 3 运行 `tools/pack/pack.py`。输出位于 `build/pack/`，包括一个带时间戳的 `.tar.gz` 和对应的 `-MANIFEST.txt` 文件。清单列出每个文件的 SHA-256，放在归档旁边，避免改变解压后的工作区。
+
+- 包内保留项目顶层目录、已跟踪文件、未提交的修改、未忽略的新文件及 `.git`，包括索引、分支和历史。跳过未跟踪的构建目录、IDE 配置和 `.vmp` 产物，以及 Git 文件监视器的临时目录。已删除的文件维持删除状态。
+- **只交给可信接收者。** 本地 Git 配置、历史记录、钩子和未跟踪文件可能包含私密信息。脚本只在归档副本中关闭 Git 的文件模式检查和文件监视器，并固定当前换行转换设置。
+- 请使用独立的完整仓库。遇到符号链接、Windows 重解析点、子模块、关联工作树、外部对象库或不兼容的文件名时，脚本会停止并报告原因。归档只含普通文件和目录，硬链接拆成独立文件。
+
+用普通用户在新的空目录解压。Windows 使用 `tar.exe -xzf <归档路径>`，Linux 使用 `tar --no-same-owner -xzf <归档路径>`，将占位符替换为实际文件名。Linux 下建议使用支持执行权限的本地文件系统。目录、`gradlew` 和 Shell 脚本带有执行位，若解压工具未保留权限，可用 `sh gradlew` 或 `bash tools/pack/pack.sh` 启动。
+
+Linux 下可先在解压目录执行 `sha256sum -c <清单路径>`。然后进入项目目录执行 `git fsck --full --no-dangling` 和 `git status --short`。先校验文件再运行 Git，因为 Git 可能刷新索引。
+
 ## 构建与验收
 
-在 Linux 源码目录执行 `sh gradlew test --max-workers=1` 运行 JVM 回归测试。`sh gradlew linuxTar --max-workers=1` 在 `build/distributions/` 生成归档。需要连同测试、解包检查和校验和一起验收时，安装 Python 3 后执行 `sh gradlew verifyLinux --max-workers=1`。参见[项目结构](docs/PROJECT_STRUCTURE.md)。
+在仓库根目录使用 JDK 17。Windows 使用 `.\gradlew.bat`，Linux 使用 `sh gradlew`。以下任务都可以追加 `--max-workers=1` 限制并发。
+
+| 任务 | 检查范围 |
+| --- | --- |
+| `test` | 运行 JVM 回归测试 |
+| `linuxTar` | 在 `build/distributions/` 生成 Linux 发行包 |
+| `checkLinuxArchive` | 生成并检查归档的文件、权限、脚本换行、启动器依赖、运行时资源和文档链接。可在 Windows 上运行 |
+| `verifyLinux` | 在 Linux 上执行全量测试、归档检查、解包运行、编辑器和方法转换验收，通过后生成 SHA-256 校验文件 |
+
+后两项需要 Python 3.9 或更高版本。已有发行包可直接运行 `python tools/linux/verify-linux.py --archive-only <归档路径>`，Linux 下使用 `python3`。此检查不解压文件，也不运行包内程序。发行包用户可在解压目录运行 `./smoke-linux.sh` 做快速自检。
+
+## 基准测试
+
+在源码目录使用 JDK 17。Windows 需要 Git Bash，可在 PowerShell 中运行 `.\tools\bench.ps1 --quick --workload loop`。Linux 使用 `bash tools/bench.sh --quick --workload loop`。省略 `--workload loop` 可运行全部组。用 `--only compile --runs 3` 单独比较三轮重复编译，`--help` 列出其他选项。
+
+每次运行在 `build/bench/` 下创建独立目录，保留报告与原始日志。XYJ 和执行模式组还会输出 `samples.csv`。首次运行前先完成 `installDist`，脚本自动构建时使用离线缓存。
+
+结构体字段读写在 `-O1` 下使用 `GETFIELD` 和 `SETFIELD`。整数条件分支可生成 `JNZ` 或 `JEQ`、`JNE`、`JLT`、`JLE`、`JGT`、`JGE`。局部整数加一或减一可生成 `INC` 或 `DEC`。整数与右侧常量的加、减、乘可生成 `ADDI`、`SUBI`、`MULI`。面向不支持这些指令的旧版运行器时，可用 `vmp compile -O0` 保留原有指令序列。详见[指令说明](docs/vmp-implementation.md)。
+
+参见[各模块介绍](docs/MODULES.md)、[项目结构](docs/PROJECT_STRUCTURE.md)和[基准测试报告](tools/BENCHMARK.md)。

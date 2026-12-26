@@ -132,21 +132,37 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         if (size > blockStart && instructions.last().op == VmCode.PUSH) instructions.last().arg else null
 
     fun branch(token: Token, op: VmCode, target: String, inLoop: Boolean = false) {
-        // JZ already tests for zero. Keep the expression producing x, including any calls.
-        if (optimize && op == VmCode.JZ && size - blockStart >= 2 && instructions.last().op == VmCode.NE) {
+        var actual = op
+        // Test the original value directly, preserving calls and potential faults.
+        if (optimize && op == VmCode.JZ && size - blockStart >= 2) {
+            val comparison = instructions.last().op
             val rhs = instructions[size - 2]
-            if (rhs.op == VmCode.PUSH && rhs.arg == 0) {
+            if ((comparison == VmCode.EQ || comparison == VmCode.NE) && rhs.op == VmCode.PUSH && rhs.arg == 0) {
+                if (comparison == VmCode.EQ) actual = VmCode.JNZ
                 instructions.removeAt(size - 1)
                 instructions.removeAt(size - 1)
             }
         }
-        val condition = if (optimize && op == VmCode.JZ) topConstant() else null
+        // JZ follows the false edge. Do not fold a comparison across a label.
+        if (optimize && actual == VmCode.JZ && size > blockStart) {
+            actual = when (instructions.last().op) {
+                VmCode.EQ -> VmCode.JNE
+                VmCode.NE -> VmCode.JEQ
+                VmCode.LT -> VmCode.JGE
+                VmCode.LE -> VmCode.JGT
+                VmCode.GT -> VmCode.JLE
+                VmCode.GE -> VmCode.JLT
+                else -> actual
+            }
+            if (actual.isComparisonBranch) instructions.removeAt(size - 1)
+        }
+        val condition = if (optimize && (actual == VmCode.JZ || actual == VmCode.JNZ)) topConstant() else null
         if (condition != null) {
             instructions.removeAt(size - 1)
-            if (condition != 0) return
+            if ((condition == 0) != (actual == VmCode.JZ)) return
+            actual = VmCode.JMP
         }
         if (inLoop && optimize && !debug && op == VmCode.CALL) loopCalls += size
-        val actual = if (condition == 0) VmCode.JMP else op
         if (optimize && fallsThrough && target in forward) mergeIncoming(target)
         instructions += Instruction(token, actual, target = target)
         // XYJ calls enter a separate frame. Local integers survive calls, but folding
@@ -182,6 +198,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
                 VmCode.STORE -> {
                     constants[arg] = topConstant()
                     trackedSlots = maxOf(trackedSlots, arg + 1)
+                    if (foldLocalUpdate(token, arg)) return
                 }
                 VmCode.NEG -> topConstant()?.let {
                     instructions.last().arg = -it
@@ -201,6 +218,28 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         instructions += Instruction(token, op, arg)
     }
 
+    // Only combine a complete update within one basic block. Labels may enter at blockStart.
+    private fun foldLocalUpdate(token: Token, slot: Int): Boolean {
+        if (size - blockStart < 2) return false
+        val first = size - 2
+        val load = instructions[first]
+        if (load.op != VmCode.LOAD || load.arg != slot) return false
+        val operation = instructions.last()
+        val delta = when (operation.op) {
+            VmCode.ADDI -> operation.arg
+            VmCode.SUBI -> -operation.arg
+            else -> return false
+        }
+        val update = when (delta) {
+            1 -> VmCode.INC
+            -1 -> VmCode.DEC
+            else -> return false
+        }
+        instructions[first] = Instruction(token, update, slot)
+        instructions.removeAt(size - 1)
+        return true
+    }
+
     private fun foldBinary(token: Token, op: VmCode): Boolean {
         val rhs = topConstant() ?: return false
         // Keep faults at their original source location, including in short-circuited expressions.
@@ -218,7 +257,16 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
                 VmCode.SHL, VmCode.SHR, VmCode.USHR -> (rhs and 31) == 0
                 else -> false
             }
-            if (!identity && !foldComparison(left, op, rhs)) return false
+            if (!identity && !foldComparison(left, op, rhs)) {
+                val immediate = when (op) {
+                    VmCode.ADD -> VmCode.ADDI
+                    VmCode.SUB -> VmCode.SUBI
+                    VmCode.MUL -> VmCode.MULI
+                    else -> return false
+                }
+                instructions[size - 1] = Instruction(token, immediate, rhs)
+                return true
+            }
         }
         instructions.removeAt(size - 1)
         return true
@@ -241,11 +289,12 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         return true
     }
 
-    // A JZ with identical successors still consumes a value. Discard only
+    // A conditional branch with identical successors still consumes a value. Discard only
     // simple, non-throwing tests; a call or a division must still execute.
     private fun discardTest(index: Int, live: BooleanArray, targets: Set<Int>) {
         var first = index
-        var needed = 1
+        val pair = instructions[index].op.isComparisonBranch
+        var needed = if (pair) 2 else 1
         while (needed > 0 && first > 0 && first !in targets && live[first - 1]) {
             val value = instructions[first - 1]
             when (value.op) {
@@ -258,7 +307,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         if (needed == 0) {
             live.fill(false, first, index + 1)
         } else {
-            instructions[index] = Instruction(instructions[index].source, VmCode.DROP)
+            instructions[index] = Instruction(instructions[index].source, if (pair) VmCode.POP2 else VmCode.DROP)
         }
     }
 
@@ -271,8 +320,9 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             val ins = instructions[i]
             when (ins.op) {
                 VmCode.RET -> dead.set(0, VmCode.LOCAL_LIMIT)
-                VmCode.JMP, VmCode.JZ, VmCode.ENTER -> dead.clear()
-                VmCode.LOAD -> dead.clear(ins.arg)
+                VmCode.JMP, VmCode.ENTER -> dead.clear()
+                in VmCode.JEQ..VmCode.JGE, VmCode.JZ, VmCode.JNZ -> dead.clear()
+                VmCode.LOAD, VmCode.INC, VmCode.DEC -> dead.clear(ins.arg)
                 VmCode.STORE -> {
                     if (dead[ins.arg] && i > 0 && live[i - 1] && i !in targets) {
                         val value = instructions[i - 1]
@@ -304,16 +354,20 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             val load = instructions.getOrNull(entry + 2) ?: continue
             if (load.op != VmCode.LOAD || load.arg != 0) continue
             val first = entry + 3
-            for (i in first..first + 2 step 2) {
-                val literal = instructions.getOrNull(i) ?: break
-                if (literal.op != VmCode.PUSH || literal.target != null) break
-                when (instructions.getOrNull(i + 1)?.op) {
-                    VmCode.ADD, VmCode.SUB, VmCode.MUL, VmCode.AND, VmCode.OR, VmCode.XOR,
-                    VmCode.SHL, VmCode.SHR, VmCode.USHR -> Unit
-                    else -> break
+            var end = first
+            for (operation in 1..2) {
+                val ins = instructions.getOrNull(end) ?: break
+                if (ins.op.isImmediateArithmetic) {
+                    end++
+                } else {
+                    if (ins.op != VmCode.PUSH || ins.target != null) break
+                    when (instructions.getOrNull(end + 1)?.op) {
+                        VmCode.AND, VmCode.OR, VmCode.XOR, VmCode.SHL, VmCode.SHR, VmCode.USHR -> end += 2
+                        else -> break
+                    }
                 }
-                if (instructions.getOrNull(i + 2)?.op == VmCode.RET) {
-                    bodies[site] = instructions.subList(first, i + 2)
+                if (instructions.getOrNull(end)?.op == VmCode.RET) {
+                    bodies[site] = instructions.subList(first, end)
                     break
                 }
             }
@@ -352,7 +406,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             // CALL and address literals must continue to point at their original entries.
             for (i in instructions.indices.reversed()) {
                 val ins = instructions[i]
-                if (ins.op != VmCode.JZ && ins.op != VmCode.JMP) continue
+                if (!ins.op.isConditionalBranch && ins.op != VmCode.JMP) continue
                 val target = instructions.getOrNull(ins.arg) ?: continue
                 if (target.op == VmCode.JMP && target.tailArity < 0) ins.arg = target.arg
             }
@@ -374,14 +428,11 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         var words = 0
         for (i in instructions.indices.reversed()) {
             val ins = instructions[i]
-            if (ins.op == VmCode.FRAME && ins.arg <= 10) live[i] = false
+            if (ins.op == VmCode.FRAME && ins.arg <= VmCode.MIN_LOCALS) live[i] = false
             if (!managed && (ins.op == VmCode.MANAGE || ins.op == VmCode.CLEAR)) live[i] = false
             if (optimize && live[i] && ins.tailArity < 0 && ins.arg > i && ins.target != null && address[ins.arg] == words) {
-                when (ins.op) {
-                    VmCode.JMP -> live[i] = false
-                    VmCode.JZ -> discardTest(i, live, targets)
-                    else -> Unit
-                }
+                if (ins.op == VmCode.JMP) live[i] = false
+                else if (ins.op.isConditionalBranch) discardTest(i, live, targets)
             }
             if (live[i]) {
                 val count = when {

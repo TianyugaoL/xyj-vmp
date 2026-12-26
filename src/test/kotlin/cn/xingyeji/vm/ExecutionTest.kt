@@ -7,6 +7,59 @@ import cn.xingyeji.vmp.vm.runtime.*
 import kotlin.test.*
 
 class ExecutionTest {
+    @Test fun immediateArithmeticKeepsStackBoundsAndFaultSnapshots() {
+        for (op in listOf("ADDI", "SUBI", "MULI")) {
+            for (value in listOf(Int.MIN_VALUE, -64, 0, 64, Int.MAX_VALUE)) {
+                val source = "LOAD 0\n$op $value\nSTORE 1\nLOAD 1\nRET"
+                val code = VmAssembler().assemble(source)
+                val packed = VmProgram.fromByteArray(code.toByteArray())
+                assertEquals(code.words, packed.words)
+                assertEquals(code.words, VmAssembler().assemble(VmDisassembler().disassemble(packed)).words)
+                for (limit in 1..5) compare(packed, intArrayOf(17), limit, capacity = 1)
+                compare(VmAssembler().assemble(source.replace("STORE 1", "STORE 10")), intArrayOf(17))
+            }
+            val empty = VmAssembler().assemble("$op 1\nRET")
+            assertFailsWith<VmVerificationException> { empty.verifyStack() }
+            compare(empty, intArrayOf())
+            val scalar = VmAssembler().assemble("PUSH 1\nALLOC\n$op 2\nLEN\nRET")
+            assertFailsWith<VmVerificationException> { scalar.verifyReferences() }
+        }
+    }
+
+    @Test fun signedBranchesPreserveStepLimitsStackAndFaults() {
+        val assembler = VmAssembler()
+        for (op in listOf("JEQ", "JNE", "JLT", "JLE", "JGT", "JGE")) {
+            val code = assembler.assemble("LOAD 0\nLOAD 1\n$op yes\nPUSH 0\nRET\nyes: PUSH 1\nRET")
+            val packed = VmProgram.fromByteArray(code.toByteArray())
+            assertEquals(code.words, assembler.assemble(VmDisassembler().disassemble(packed)).words)
+            for (args in listOf(intArrayOf(1, 1), intArrayOf(Int.MIN_VALUE, 1), intArrayOf(2, -1))) {
+                for (program in listOf(code, packed)) {
+                    for (limit in 1..5) compare(program, args, limit, capacity = 2)
+                    compare(program, args, capacity = 1)
+                }
+            }
+            val short = assembler.assemble("PUSH 1\n$op 0\nRET")
+            assertFailsWith<VmVerificationException> { short.verifyStack() }
+            val session = VmMachine().debug(short)
+            assertFailsWith<IllegalStateException> { session.finish() }
+            assertEquals(listOf(1), session.snapshot().stack)
+            assertFailsWith<IllegalArgumentException> { assembler.assemble("$op 1\nRET") }
+        }
+    }
+
+    @Test fun integerUpdatesAndFollowingJumpsRespectEveryStepBoundary() {
+        for (op in listOf("MUL", "AND", "OR", "XOR", "SHL", "SHR", "USHR")) {
+            for (right in listOf("LOAD 1", "PUSH -33")) {
+                val code = VmAssembler().assemble("LOAD 0\n$right\n$op\nSTORE 0\nJMP end\nDROP\nend: LOAD 0\nRET")
+                val args = intArrayOf(Int.MIN_VALUE + 3, 65)
+                for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+                    for (limit in 1..7) compare(program, args, limit, capacity = 2)
+                    compare(program, args, capacity = 1)
+                }
+            }
+        }
+    }
+
     @Test fun decodedLoopsPreserveFaultsAtEveryExitAndInsidePartialSequences() {
         val prefix = """
             loop: LOAD 0

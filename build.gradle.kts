@@ -47,11 +47,11 @@ val linuxTar = tasks.register<Tar>("linuxTar") {
             }
         }
         from("tools") {
-            include("BENCHMARK.md")
+            include("BENCHMARK.md", "benchmark-samples.csv")
             into("tools")
         }
         from("tools/benchJava") {
-            include("MethodBench.java", "VmpBench.java")
+            include("MethodBench.java", "VmpBench.java", "RuntimeBench.java")
             into("tools/benchJava")
         }
         from("tools/linux/smoke-linux.sh") {
@@ -120,15 +120,25 @@ kotlin {
     jvmToolchain(17)
 }
 
+val linuxVerifier = layout.projectDirectory.file("tools/linux/verify-linux.py")
+val linuxArchive = linuxTar.flatMap { it.archiveFile }
+
+tasks.register<Exec>("checkLinuxArchive") {
+    group = "verification"
+    description = "Check Linux package contents, permissions and documentation without running Linux binaries"
+    dependsOn(linuxTar)
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(python, linuxVerifier.asFile, "--archive-only", linuxArchive.get().asFile)
+}
+
 tasks.register<Exec>("verifyLinux") {
     group = "verification"
     description = "Run all tests, validate the extracted Linux package and write its SHA-256 checksum"
     dependsOn(tasks.test, linuxTar)
-    val archive = linuxTar.flatMap { it.archiveFile }
     val reports = tasks.test.flatMap { it.reports.junitXml.outputLocation }
     val jdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
     doFirst {
         environment("JAVA_HOME", jdk.get().metadata.installationPath.asFile)
-        commandLine("python3", "tools/verify-linux.py", archive.get().asFile, d8.asPath, reports.get().asFile)
+        commandLine("python3", linuxVerifier.asFile, linuxArchive.get().asFile, d8.asPath, reports.get().asFile)
     }
 }

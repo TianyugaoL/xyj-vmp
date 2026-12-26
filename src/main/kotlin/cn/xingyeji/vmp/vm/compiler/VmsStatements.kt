@@ -203,16 +203,19 @@ internal fun Compiler.assignment() {
     val token = name()
     val variable = slot(token)
     var target = variable.type
+    var access: Subscript? = null
     val indexed = current.text == "[" || current.text == "."
     if (indexed) {
         emit(token, variable.load, variable.index)
         while (true) {
-            target = subscript(target)
+            access = subscript(target)
+            target = access.type
             if (current.text != "[" && current.text != ".") break
-            emit(token, VmCode.AGET)
+            emit(token, access.read, access.operand)
         }
     }
-    val store = if (indexed) VmCode.ASET else {
+    val destination = access?.operand ?: variable.index
+    val store = access?.write ?: run {
         variable.store ?: token.fail("Cannot assign to constant '${token.text}'")
     }
     val op = current
@@ -229,10 +232,10 @@ internal fun Compiler.assignment() {
             else -> op.fail("Expected assignment or increment")
         }
         pos++
-        if (indexed) {
-            // Keep the original handle and index for ASET, even when the RHS calls a function.
-            emit(token, VmCode.DUP2)
-            emit(token, VmCode.AGET)
+        if (access != null) {
+            // Evaluate the receiver and any dynamic index only once, before the RHS.
+            emit(token, if (access.field == null) VmCode.DUP2 else VmCode.DUP)
+            emit(token, access.read, access.operand)
         } else emit(token, variable.load, variable.index)
         if (increment) {
             expect(op.text)
@@ -243,7 +246,7 @@ internal fun Compiler.assignment() {
             if (target == "String" && operation == "+") {
                 checkType(op, "String", right)
                 emit(op, VmCode.CONCAT)
-                emit(token, store, if (indexed) 0 else variable.index)
+                emit(token, store, destination)
                 return
             }
             if (target == "Long" && operation in shifts) checkType(op, "Int", right)
@@ -252,7 +255,7 @@ internal fun Compiler.assignment() {
         }
         if (target in arithmetic) {
             wideOperation(op, checkNotNull(target), operation)
-            emit(token, store, if (indexed) 0 else variable.index)
+            emit(token, store, destination)
             return
         }
         if (typed || indexed || variable.annotated || target in records || target == "String") {
@@ -260,7 +263,7 @@ internal fun Compiler.assignment() {
         }
         emit(op, binary.getValue(operation))
     }
-    builder.assign(token, store, if (indexed) 0 else variable.index)
+    builder.assign(token, store, destination)
 }
 
 internal fun Compiler.forLoop(token: Token) {

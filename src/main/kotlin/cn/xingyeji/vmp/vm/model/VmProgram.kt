@@ -106,6 +106,23 @@ class VmProgram private constructor(
         return VmStackVerifier(this).verify()
     }
 
+    /** Also check LOAD/STORE bounds for an invocation with this many integer arguments. */
+    fun verifyLocals(argumentCount: Int = 0): VmStackInfo = verifyLocals(argumentCount, false)
+
+    /** Optionally reject reads that rely on a frame's implicit zero initialization. */
+    fun verifyLocals(argumentCount: Int, requireAssignment: Boolean): VmStackInfo {
+        require(argumentCount >= 0) { "Negative argument count" }
+        if (!validated) validate((code as Raw).words)
+        return VmStackVerifier(this, argumentCount, requireAssignment).verify()
+    }
+
+    /** Check bounds and reject definite scalar inputs to operations requiring heap handles. */
+    fun verifyReferences(argumentCount: Int = 0, requireAssignment: Boolean = false): VmStackInfo {
+        require(argumentCount >= 0) { "Negative argument count" }
+        if (!validated) validate((code as Raw).words)
+        return VmStackVerifier(this, argumentCount, requireAssignment, checkReferences = true).verify()
+    }
+
     fun toByteArray(): ByteArray {
         if (!validated) validate((code as Raw).words)
         val packed = if (code is Packed && code.canonical) code else pack()
@@ -238,7 +255,7 @@ class VmProgram private constructor(
         }
 
         private fun encodedOperand(op: VmCode, value: Int) =
-            if (op == VmCode.PUSH) (value shl 1) xor (value shr 31) else value
+            if (op.hasSignedOperand) (value shl 1) xor (value shr 31) else value
 
         private inline fun readOperand(op: VmCode, next: () -> Int): Int {
             var value = 0
@@ -248,7 +265,7 @@ class VmProgram private constructor(
                 require(shift == 0 || byte != 0) { "Overlong VMP operand" }
                 value = value or ((byte and 0x7f) shl shift)
                 if (byte < 0x80) {
-                    return if (op == VmCode.PUSH) (value ushr 1) xor -(value and 1) else value
+                    return if (op.hasSignedOperand) (value ushr 1) xor -(value and 1) else value
                 }
             }
             error("Unreachable")

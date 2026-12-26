@@ -50,8 +50,8 @@ class VmTest {
 
     @Test fun invalidCode() {
         assertFailsWith<IllegalArgumentException> { VmProgram(arrayListOf(3)) }
-        val program = VmProgram(arrayListOf(99, 8))
-        assertEquals("0: UNKNOWN 99 8", listing.disassemble(program))
+        val program = VmProgram(arrayListOf(999, 8))
+        assertEquals("0: UNKNOWN 999 8", listing.disassemble(program))
         assertTrue(assertFails { vm.run(program) }.message.orEmpty().contains("unknown vmCode"))
     }
 

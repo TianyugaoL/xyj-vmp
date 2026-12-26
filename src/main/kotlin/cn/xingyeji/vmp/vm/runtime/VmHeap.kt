@@ -80,7 +80,19 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
     private fun removeSlot(slot: Int) {
         val handle = keys[slot]
         val data = values[slot]!!
-        keys[slot] = TOMBSTONE
+        // Linear probing only needs tombstones before another occupied slot.
+        // Trim the end of the cluster without moving any marked or pending slots.
+        val mask = keys.size - 1
+        if (keys[(slot + 1) and mask] == 0) {
+            var tail = slot
+            do {
+                keys[tail] = 0
+                occupiedCount--
+                tail = (tail - 1) and mask
+            } while (keys[tail] == TOMBSTONE)
+        } else {
+            keys[slot] = TOMBSTONE
+        }
         values[slot] = null
         edges[slot] = null
         sites[slot] = -1
@@ -148,7 +160,8 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
         }
         check(length < capacity - used) { "Heap limit: length=$length used=$used capacity=$capacity" }
         val handle = (nextHandle++).toInt()
-        val data = IntArray(length)
+        // Empty arrays share no writable cells. Each still has its own handle and header charge.
+        val data = if (length == 0) EMPTY else IntArray(length)
         putSlot(handle, data, allocationPc?.invoke() ?: -1)
         used += length + 1
         peak = maxOf(peak, used)
@@ -256,6 +269,11 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
     }
 
     fun sweep() {
+        // With no marked roots there can be no pending children. Keep only small tables.
+        if (live.isEmpty && keys.size <= RESET_LIMIT) {
+            clear()
+            return
+        }
         while (pendingCount > 0) {
             val slot = pending[--pendingCount]
             val refs = edges[slot]!!
@@ -266,12 +284,16 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
                 i = refs.nextSetBit(i + 1)
             }
         }
+        // A small, busy table will usually need the same space on the next cycle.
+        // Still shrink after a sparse cycle, or immediately for large tables.
+        val keepSize = keys.size <= RESET_LIMIT && liveCount >= keys.size / 4
         for (slot in keys.indices) {
             if (keys[slot] > 0 && !live[slot]) removeSlot(slot)
         }
         live.clear()
-        if (occupiedCount * 4 >= keys.size * 3 || (liveCount * 4 < keys.size && keys.size > INITIAL_SLOTS)) {
-            var target = INITIAL_SLOTS
+        val minimum = if (keepSize) keys.size else minOf(keys.size, INITIAL_SLOTS * 2)
+        if (occupiedCount * 4 >= keys.size * 3 || (liveCount * 4 < keys.size && keys.size > minimum)) {
+            var target = minimum
             while (target < liveCount * 2) target = Math.multiplyExact(target, 2)
             rehash(target)
             if (pending.size > target) pending = IntArray(0)
@@ -324,6 +346,8 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
     }
 
     private companion object {
+        val EMPTY = IntArray(0)
+        const val RESET_LIMIT = 256
         const val INITIAL_SLOTS = 16
         const val TOMBSTONE = -1
     }

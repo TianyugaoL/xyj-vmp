@@ -13,8 +13,14 @@ internal fun VmFunction.format(): String {
     return "$name($types) -> ${returnType ?: "?"} slots=$argumentSlots maxLocals=$maxLocals"
 }
 
-internal fun VmAssembly.verifyStack(path: String): VmStackInfo = try {
-    program.verifyStack()
+internal fun VmAssembly.verifyStack(
+    path: String, argumentCount: Int? = null, requireAssignment: Boolean = false, refs: Boolean = false
+): VmStackInfo = try {
+    when {
+        refs -> program.verifyReferences(argumentCount ?: 0, requireAssignment)
+        argumentCount != null -> program.verifyLocals(argumentCount, requireAssignment)
+        else -> program.verifyStack()
+    }
 } catch (e: VmVerificationException) {
     val index = e.pc / 2
     val file = sourceFiles.getOrNull(index) ?: path
@@ -23,8 +29,8 @@ internal fun VmAssembly.verifyStack(path: String): VmStackInfo = try {
     throw IllegalArgumentException("$status $file$line ${e.message}", e)
 }
 
-internal fun VmAssembly.verifyStackReport(path: String): String {
-    val info = verifyStack(path)
+internal fun VmAssembly.verifyStackReport(path: String, locals: Boolean, assigned: Boolean, refs: Boolean): String {
+    val info = verifyStack(path, if (locals || assigned || refs) 0 else null, assigned, refs)
     return "OK $path reachable=${info.reachableInstructions}/${program.size / 2} maxFrameStack=${info.maxFrameStack}"
 }
 

@@ -12,7 +12,10 @@ internal class VmOptions(command: String, args: List<String>) {
     init {
         val flags = when (command) {
             "test" -> setOf("--list", "--fail-fast", "--verbose", "--check-heap", "--coverage")
-            "run" -> setOf("--quiet", "--xyj", "--check-heap", "--coverage", "--trace", "--verify")
+            "run" -> setOf(
+                "--quiet", "--xyj", "--check-heap", "--coverage", "--trace",
+                "--verify", "--verify-locals", "--verify-assigned", "--verify-refs"
+            )
             else -> setOf("--trace")
         } + setOf("--stats", "--sandbox")
         val values = when (command) {

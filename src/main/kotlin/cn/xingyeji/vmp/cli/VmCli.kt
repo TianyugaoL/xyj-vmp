@@ -35,7 +35,10 @@ internal class VmCli(
         vmp assemble <source.vmasm|-> <output.vmp>
         vmp compile [-O0|-O1] <source.xyj|-> <output.vmp>
         vmp check [-O0|-O1] <file|-> ...   Validate without running (- reads XYJ)
-        vmp verify [-O0|-O1] <file|->      Verify operand stack heights (- reads assembly)
+        vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
+        --locals       Also check local slot bounds assuming no integer arguments
+        --assigned     Include --locals and require arguments or stores before local reads
+        --refs         Include --locals and reject definite scalars used as heap references
         vmp inspect <file.vmp>             Show encoded sizes and opcode counts without running
         vmp protect <input> <output> 'pkg.Class#method(II)I' ...   Virtualize static methods and lambda bodies in a JAR or DEX
         vmp protect list <input> [pkg.Class]   Show compatible methods and reasons for skipping others
@@ -56,6 +59,9 @@ internal class VmCli(
         --output FILE  Write program output to a new UTF-8 file (result and debugger stay on stdout)
         --quiet        Hide the final return value (run only)
         --verify       Require stack verification before opening program I/O (run only)
+        --verify-locals  Verify stack and local slot bounds using the supplied integers (run only)
+        --verify-assigned  Also reject local reads relying on implicit zero initialization (run only)
+        --verify-refs  Check stack, local bounds and definite scalar misuse before I/O (run only)
         --stats        Write execution counters to stderr
         --trace        Include a call stack on failure (run/debug)
         --diagnostics=jsonl  Emit structured JSONL error diagnostics to stderr
@@ -178,9 +184,17 @@ internal class VmCli(
             }
             "check" -> checkFiles(cleanedArgs.drop(first), level, diag = diag)
             "verify" -> {
-                require(cleanedArgs.size == first + 1) { "Usage: vmp verify [-O0|-O1] <file|->" }
-                val path = cleanedArgs[first]
-                output(load(path, level = level).verifyStackReport(path))
+                val args = cleanedArgs.drop(1).toMutableList()
+                val path = args.removeLastOrNull()
+                val locals = args.remove("--locals")
+                val assigned = args.remove("--assigned")
+                val refs = args.remove("--refs")
+                val optimization = args.singleOrNull()
+                require(path != null && (path == "-" || !path.startsWith("-")) &&
+                    (args.isEmpty() || optimization == "-O0" || optimization == "-O1")) {
+                    "Usage: vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->"
+                }
+                output(load(path, level = optimization).verifyStackReport(path, locals, assigned, refs))
             }
             "inspect" -> {
                 require(cleanedArgs.size == 2 && File(cleanedArgs[1]).extension.equals("vmp", true)) { "Usage: vmp inspect <file.vmp>" }
@@ -308,7 +322,13 @@ internal class VmCli(
         }
         val assembly = suite?.code ?: load(path, if (vms) "xyj" else "vmasm", level, interactive, options.sandbox)
         require("--coverage" !in options || assembly.sourceLines.isNotEmpty()) { "--coverage requires source lines" }
-        if ("--verify" in options) assembly.verifyStack(path)
+        val assigned = "--verify-assigned" in options
+        val refs = "--verify-refs" in options
+        if (assigned || refs || "--verify-locals" in options) {
+            assembly.verifyStack(path, params.size, assigned, refs)
+        } else if ("--verify" in options) {
+            assembly.verifyStack(path)
+        }
         options["--input"]?.let { File(it).bufferedReader(Charsets.UTF_8) }.use { data ->
             val read = {
                 when {

@@ -25,16 +25,19 @@ class VmSession internal constructor(
         var callerBase = 0
         var callerLocals: IntArray? = null
         var buffer: IntArray? = null
+        var expanded: IntArray? = null
         var refBuffer: BitSet? = null
         var entered = false
         var callerRefs: BitSet? = null
     }
 
-    private var locals = args.copyOf(maxOf(10, args.size))
+    private var locals = args.copyOf(maxOf(VmCode.MIN_LOCALS, args.size))
     private val globals = IntArray(VmCode.GLOBAL_COUNT)
     private var stack = IntArray(minOf(64, stackCapacity))
     // Allocate on first use at each depth. Only [0, depth) belongs to the active trace.
     private val calls = ArrayList<Call>()
+    // One displaced expansion buffer per session, never an active frame.
+    private var spareExpansion: IntArray? = null
     private var depth = 0
     private var base = 0
     private var sp = 0
@@ -305,8 +308,9 @@ class VmSession internal constructor(
         check(count <= sp - base) { "ENTER at pc=$pc needs $count arguments, found ${sp - base}" }
         val nextLocals = if (count > VmCode.LOCAL_LIMIT) IntArray(count) else {
             val buffer = call.buffer
-            val size = maxOf(10, count)
-            if (buffer == null || buffer.size < count) IntArray(size).also { call.buffer = it }
+            // Array length is observable through bounds checks and debugger snapshots.
+            val size = maxOf(VmCode.MIN_LOCALS, count)
+            if (buffer == null || buffer.size != size) IntArray(size).also { call.buffer = it }
             else buffer.apply { fill(0, count, this.size) }
         }
         stack.copyInto(nextLocals, startIndex = sp - count, endIndex = sp)
@@ -326,6 +330,31 @@ class VmSession internal constructor(
         locals = nextLocals
         sp -= count
         base = sp
+    }
+
+    private fun expandFrame(size: Int) {
+        // Plain calls share the nearest ENTER frame, or the root if there is none.
+        var owner = depth - 1
+        while (owner >= 0 && !calls[owner].entered) owner--
+        val frame = calls.getOrNull(owner)
+        val previous = frame?.expanded
+        val cached = when {
+            previous?.size == size -> previous
+            frame != null && spareExpansion?.size == size -> spareExpansion
+            else -> null
+        }
+        locals = if (cached != null) {
+            locals.copyInto(cached)
+            cached.fill(0, locals.size)
+            cached
+        } else {
+            locals.copyOf(size)
+        }
+        for (i in owner + 1 until depth) calls[i].callerLocals = locals
+        if (frame != null && previous !== locals) {
+            if (previous != null || cached != null) spareExpansion = previous
+            frame.expanded = locals
+        }
     }
 
     private fun returnToCaller(): Int {
@@ -365,6 +394,23 @@ class VmSession internal constructor(
         return index
     }
 
+    private fun compareJump(op: Int, left: Int, right: Int): Boolean = when (op) {
+        Op.JEQ -> left == right
+        Op.JNE -> left != right
+        Op.JLT -> left < right
+        Op.JLE -> left <= right
+        Op.JGT -> left > right
+        Op.JGE -> left >= right
+        else -> error("Invalid comparison branch $op")
+    }
+
+    private fun immediate(op: Int, left: Int, right: Int): Int = when (op) {
+        Op.ADDI -> left + right
+        Op.SUBI -> left - right
+        Op.MULI -> left * right
+        else -> error("Invalid immediate operation $op")
+    }
+
     private fun binaryIndex(): Int {
         check(sp - base >= 2) { "stack underflow" }
         return sp - 2
@@ -380,50 +426,65 @@ class VmSession internal constructor(
     // Run-only shortcut for local updates and loop tests. On any potential fault,
     // execute normally so the failing instruction and partial stack remain observable.
     private fun tryLocalSequence(left: Int): Boolean {
-        if (cancelled || pc > code.size - 8 || stepLimit - steps < 4 || stackCapacity - sp < 2) return false
-        val words = decoded
-        val end: Int
-        val target: Int
-        val rightOp: Int
-        val arg: Int
-        val op: Int
-        if (words != null) {
-            end = words[pc + 6]
-            if (end != Op.STORE && end != Op.JZ) return false
-            target = words[pc + 7]
-            rightOp = words[pc + 2]
-            arg = words[pc + 3]
-            op = words[pc + 4]
-        } else {
-            val last = code.instructionAt(pc + 6)
-            end = last.opcode
-            if (end != Op.STORE && end != Op.JZ) return false
-            target = last.operand
-            val second = code.instructionAt(pc + 2)
-            rightOp = second.opcode
-            arg = second.operand
-            op = code.instructionAt(pc + 4).opcode
+        if (cancelled || pc > code.size - 6 || stepLimit - steps < 3 || sp == stackCapacity) return false
+        val second = fetch(pc + 2)
+        val arg = second.operand
+        if (second.opcode in Op.ADDI..Op.MULI) {
+            val store = fetch(pc + 4)
+            if (store.opcode != Op.STORE || store.operand !in locals.indices) return false
+            locals[store.operand] = immediate(second.opcode, left, arg)
+            localRefs?.clear(store.operand)
+            pc += 6
+            stackPeak = maxOf(stackPeak, sp + 1)
+            steps += 3
+            pausedAtBreakpoint = false
+            return true
         }
-        val right = when (rightOp) {
+        if (stackCapacity - sp < 2) return false
+        val right = when (second.opcode) {
             Op.PUSH -> arg
             Op.LOAD -> if (arg in locals.indices) locals[arg] else return false
             else -> return false
         }
+        val third = fetch(pc + 4)
+        val op = third.opcode
+        if (op in Op.JEQ..Op.JGE) {
+            if (!code.validated) return false
+            pc = if (compareJump(op, left, right)) third.operand else pc + 6
+            stackPeak = maxOf(stackPeak, sp + 2)
+            steps += 3
+            pausedAtBreakpoint = false
+            return true
+        }
+        if (pc > code.size - 8 || stepLimit - steps < 4) return false
+        val last = fetch(pc + 6)
+        val end = last.opcode
+        if (end != Op.STORE && end != Op.JZ) return false
+        val target = last.operand
         if (end == Op.STORE) {
             if (target !in locals.indices) return false
             locals[target] = when (op) {
                 Op.ADD -> left + right
                 Op.SUB -> left - right
+                Op.MUL -> left * right
+                Op.AND -> left and right
+                Op.OR -> left or right
+                Op.XOR -> left xor right
+                Op.SHL -> left shl right
+                Op.SHR -> left shr right
+                Op.USHR -> left ushr right
                 else -> return false
             }
             localRefs?.clear(target)
             pc += 8
-            // A decoded loop update often ends in a validated back edge. Keep
-            // the jump observable when the step budget stops just after STORE.
-            if (words != null && pc < words.size && words[pc] == Op.JMP &&
-                stepLimit - steps >= 5 && !cancelled) {
-                pc = words[pc + 1]
-                steps++
+            // Only look ahead in validated, fixed-width storage. Preserve a stop after STORE.
+            if (pc < code.size && stepLimit - steps >= 5 && !cancelled &&
+                (decoded != null || (code.validated && code.encodedSize == null))) {
+                val jump = fetch(pc)
+                if (jump.opcode == Op.JMP) {
+                    pc = jump.operand
+                    steps++
+                }
             }
         } else {
             if (!code.validated) return false
@@ -462,9 +523,23 @@ class VmSession internal constructor(
                 if (batch && tryLocalSequence(value)) return
                 push(value, localRefs?.get(operand) == true)
             }
+            Op.INC, Op.DEC -> {
+                val slot = localIndex(operand, rawCode)
+                locals[slot] += if (rawCode == Op.INC) 1 else -1
+                localRefs?.clear(slot)
+            }
             Op.STORE -> {
                 locals[localIndex(operand, rawCode)] = pop()
                 localRefs?.set(operand, stackRefs!![sp])
+            }
+            Op.GETFIELD -> {
+                val handle = peek()
+                stack[sp - 1] = heap.get(handle, operand)
+                stackRefs?.set(sp - 1, heap.isReference(handle, operand))
+            }
+            Op.SETFIELD -> {
+                heap.set(peek(1), operand, peek(), stackRefs?.get(sp - 1) == true)
+                sp -= 2
             }
             Op.AGET -> {
                 val handle = peek(1)
@@ -477,10 +552,21 @@ class VmSession internal constructor(
                 heap.set(peek(2), peek(1), peek(), stackRefs?.get(sp - 1) == true)
                 sp -= 3
             }
+            in Op.ADDI..Op.MULI -> {
+                val left = peek()
+                stack[sp - 1] = immediate(rawCode, left, operand)
+                stackRefs?.clear(sp - 1)
+            }
             Op.ADD -> binary { a, b -> a + b }
             Op.SUB -> binary { a, b -> a - b }
             Op.JMP -> nextPc = operand
             Op.JZ -> if (pop() == 0) nextPc = operand
+            Op.JNZ -> if (pop() != 0) nextPc = operand
+            in Op.JEQ..Op.JGE -> {
+                val index = binaryIndex()
+                if (compareJump(rawCode, stack[index], stack[index + 1])) nextPc = operand
+                sp = index
+            }
             else -> nextPc = executeOther(rawCode, operand, nextPc)
         }
         pc = nextPc
@@ -530,11 +616,7 @@ class VmSession internal constructor(
             }
             Op.FRAME -> {
                 if (operand > locals.size) {
-                    locals = locals.copyOf(operand)
-                    for (i in depth - 1 downTo 0) {
-                        if (calls[i].entered) break
-                        calls[i].callerLocals = locals
-                    }
+                    expandFrame(operand)
                 }
             }
             Op.MANAGE -> manage()

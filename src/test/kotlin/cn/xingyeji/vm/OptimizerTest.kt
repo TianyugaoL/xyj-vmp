@@ -10,6 +10,128 @@ import kotlin.random.Random
 import kotlin.test.*
 
 class OptimizerTest {
+    @Test fun signedImmediateArithmeticMatchesPlainExpressionsAndPreservesCalls() {
+        for ((symbol, opcode) in listOf("+" to "ADDI", "-" to "SUBI", "*" to "MULI")) {
+            for (constant in listOf(-65, -3, 63, 64, Int.MAX_VALUE)) {
+                val source = "fun main(n) { return n $symbol ($constant) }"
+                val original = plain.compile(source)
+                val packed = VmProgram.fromByteArray(fast.compile(source).toByteArray())
+                assertContains(VmDisassembler().disassemble(packed), "$opcode $constant")
+                assertEquals(1, packed.verifyReferences(1, true).maxFrameStack)
+                for (n in listOf(Int.MIN_VALUE, -1, 0, Int.MAX_VALUE)) {
+                    val args = intArrayOf(n)
+                    assertEquals(vm.run(original, args), VmMachine(10, 1).run(packed, args))
+                }
+            }
+        }
+        val effect = """
+            global calls = 0
+            fun next(n) { calls += 1; return n }
+            fun main(n) { return next(n) * 0 + calls }
+        """.trimIndent()
+        for (compiler in listOf(plain, fast)) {
+            assertEquals(1, vm.run(compiler.compile(effect), intArrayOf(7)))
+        }
+    }
+
+    @Test fun unitLocalUpdatesWrapAndOnlyFuseMatchingSlots() {
+        for ((update, op) in listOf("n++" to "INC", "n -= -1" to "INC", "n--" to "DEC", "n += -1" to "DEC")) {
+            val source = "fun main(n) { $update; return n }"
+            val original = plain.compile(source)
+            val optimized = fast.compile(source)
+            assertEquals("0: $op 0\n2: LOAD 0\n4: RET", VmDisassembler().disassemble(optimized))
+            // The unoptimized negative literal also emits NEG.
+            val removed = if (update.endsWith("-1")) 4 else 3
+            assertEquals(removed, (original.size - optimized.size) / 2, update)
+            val packed = VmProgram.fromByteArray(optimized.toByteArray())
+            packed.verifyReferences(1, true)
+            for (n in listOf(Int.MIN_VALUE, -1, 0, Int.MAX_VALUE)) {
+                val args = intArrayOf(n)
+                val expected = if (op == "INC") n + 1 else n - 1
+                assertEquals(expected, vm.run(original, args))
+                val running = vm.debug(packed, args)
+                val stepping = vm.debug(optimized, args)
+                assertEquals(expected, running.finish())
+                assertEquals(expected, stepping.step().locals[0])
+                assertEquals(stepping.resume(), running.snapshot())
+                assertEquals(stepping.stats(), running.stats())
+            }
+        }
+        for (compiler in listOf(plain, fast)) {
+            val source = "fun main(a,b) { b = a + 1; a += b; return a + b }"
+            assertEquals(11, vm.run(compiler.compile(source), intArrayOf(3, 10)))
+        }
+    }
+
+    @Test fun signedComparisonBranchesPreserveResultsAtIntegerLimits() {
+        val jumps = mapOf("==" to "JNE", "!=" to "JEQ", "<" to "JGE",
+            "<=" to "JGT", ">" to "JLE", ">=" to "JLT")
+        val values = listOf(Int.MIN_VALUE, -1, 0, 1, Int.MAX_VALUE)
+        for ((op, jump) in jumps) {
+            val source = "fun main(a,b){ if(a $op b){return 7;} return 3; }"
+            val before = plain.compile(source)
+            val after = fast.compile(source)
+            val packed = VmProgram.fromByteArray(after.toByteArray())
+            assertEquals(before.size - 2, after.size)
+            assertContains(VmDisassembler().disassemble(packed), "$jump 10")
+            assertEquals(after.verifyStack(), packed.verifyReferences(2, true))
+            val boolean = fast.compile("fun main(a,b){return a $op b;}")
+            for (a in values) for (b in values) {
+                val args = intArrayOf(a, b)
+                val expected = vm.run(before, args)
+                assertEquals(expected, vm.run(packed, args), "$a $op $b")
+                assertEquals(if (expected == 7) 1 else 0, vm.run(boolean, args))
+            }
+        }
+    }
+
+    @Test fun fieldOpcodesPreserveNestedUpdatesAndEvaluateIndicesOnce() {
+        val source = """
+            struct Box<T> { value: T }
+            struct Row { id: Int, box: Box<Int> }
+            global calls = 0
+            fun index() { calls += 1; return 0 }
+            fun delta() = 2
+            fun main() {
+                val rows = [Row(0, Box(39))]
+                rows[index()].box.value += delta()
+                rows[0].id = calls
+                return rows[0].box.value + rows[0].id
+            }
+        """.trimIndent()
+        for (optimize in listOf(false, true)) {
+            val code = VmCompiler(optimize).compile(source)
+            val asm = VmDisassembler().disassemble(code)
+            assertEquals(optimize, "GETFIELD" in asm)
+            assertEquals(optimize, "SETFIELD" in asm)
+            assertContains(asm, "AGET")
+            assertEquals(code.words, VmAssembler().assemble(asm).words)
+            val packed = VmProgram.fromByteArray(code.toByteArray())
+            assertEquals(code.verifyStack(), packed.verifyReferences(requireAssignment = true))
+            val machine = VmMachine(1000, 64)
+            val fast = machine.debug(packed)
+            val debug = machine.debug(code)
+            assertEquals(42, fast.finish())
+            assertEquals(debug.resume(), fast.snapshot())
+            assertEquals(debug.stats(), fast.stats())
+        }
+    }
+
+    @Test fun bothOptimizationLevelsProvideEnoughSlotsForWideFunctionsAndClosures() {
+        for (compiler in listOf(plain, fast)) {
+            for (source in listOf("examples/main.xyj", "examples/ledger/main.xyj")) {
+                val code = compiler.compile(File(source))
+                val binary = VmProgram.fromByteArray(code.toByteArray())
+                assertEquals(code.verifyStack(), code.verifyLocals())
+                assertEquals(binary.verifyStack(), binary.verifyLocals())
+                assertEquals(code.verifyStack(), code.verifyLocals(0, requireAssignment = true))
+                assertEquals(binary.verifyStack(), binary.verifyLocals(0, requireAssignment = true))
+                assertEquals(code.verifyStack(), code.verifyReferences(requireAssignment = true))
+                assertEquals(binary.verifyStack(), binary.verifyReferences(requireAssignment = true))
+            }
+        }
+    }
+
     @Test fun repeatedCompilationsIsolateAliasesAndReloadLocalModules() {
         val dir = kotlin.io.path.createTempDirectory("xyj-imports").toFile()
         try {
@@ -622,6 +744,8 @@ class OptimizerTest {
                 entries.map { it.entryPc })
             for (entry in entries) assertEquals(entry.argumentSlots, program[entry.entryPc + 1])
             assertTrue(program.verifyStack().maxFrameStack > 0)
+            assertEquals(program.verifyStack(), program.verifyLocals(0, requireAssignment = true))
+            assertEquals(program.verifyStack(), program.verifyReferences(requireAssignment = true))
             assertEquals(16, vm.run(program))
             val binary = VmProgram.fromByteArray(program.toByteArray())
             assertTrue(binary.functions.isEmpty())
@@ -644,7 +768,8 @@ class OptimizerTest {
             val program = VmCompiler(mode).compile(source)
             assertEquals(3, program.functions.count { it.kind == VmFunction.Kind.CLOSURE })
             assertEquals(4, program.functions.single { it.kind == VmFunction.Kind.HELPER }.maxLocals)
-            program.verifyStack()
+            assertEquals(program.verifyStack(), program.verifyLocals(0, requireAssignment = true))
+            assertEquals(program.verifyStack(), program.verifyReferences(requireAssignment = true))
             assertEquals(42, vm.run(program))
             val broken = program.withFunctions(program.functions.map {
                 if (it.kind == VmFunction.Kind.CLOSURE) it.copy(parameterTypes = emptyList()) else it
@@ -808,6 +933,38 @@ class OptimizerTest {
             val source = "fun main(){ return ($a) $op ($b); }"
             val expected = vm.run(plain.compile(source))
             assertEquals(listOf(3, expected, 0, 0), fast.compile(source).words, source)
+        }
+    }
+
+    @Test fun equalityToZeroUsesNonzeroBranchOnlyForControlFlow() {
+        val source = "fun main(n){ if(n == 0){return 7;} return 3; }"
+        val original = plain.compile(source)
+        val optimized = fast.compile(source)
+        assertEquals(original.words.size - 4, optimized.words.size)
+        assertContains(VmDisassembler().disassemble(optimized), "JNZ 8")
+        assertFalse("JNZ" in VmDisassembler().disassemble(original))
+        for (compiler in listOf(plain, fast)) {
+            val branch = VmProgram.fromByteArray(compiler.compile(source).toByteArray())
+            val value = compiler.compile("fun main(n){return n == 0;}")
+            val effect = compiler.compile("""
+                global calls = 0
+                fun probe(n) { calls += 1; return n }
+                fun main(n) {
+                    if (probe(n) == 0) { calls += 10 }
+                    return calls
+                }
+            """.trimIndent())
+            for (n in listOf(Int.MIN_VALUE, -1, 0, 1, Int.MAX_VALUE)) {
+                val args = intArrayOf(n)
+                assertEquals(if (n == 0) 7 else 3, vm.run(branch, args))
+                assertEquals(if (n == 0) 1 else 0, vm.run(value, args))
+                assertEquals(if (n == 0) 11 else 1, vm.run(effect, args))
+            }
+            val fault = compiler.compile("fun main(n){if(1 / n == 0){return 1;} return 0;}")
+            val session = vm.debug(fault, intArrayOf(0))
+            assertFails { session.finish() }
+            assertEquals(VmCode.DIV, session.snapshot().instruction)
+            assertEquals(listOf(1, 0), session.snapshot().stack)
         }
     }
 
@@ -1152,7 +1309,7 @@ class OptimizerTest {
         val after = VmProgram.fromByteArray(fast.compile(source).toByteArray())
         after.verifyStack()
         for (i in 0 until after.size step 2) {
-            if (after[i] == VmCode.JZ.code || after[i] == VmCode.JMP.code) {
+            if (after[i] == VmCode.JZ.code || after[i] == VmCode.JNZ.code || after[i] == VmCode.JMP.code) {
                 assertNotEquals(VmCode.JMP.code, after[after[i + 1]])
             }
         }

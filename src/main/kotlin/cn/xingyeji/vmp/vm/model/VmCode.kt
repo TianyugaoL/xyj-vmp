@@ -97,6 +97,20 @@ internal object Op {
     const val B2TEXT = 0x5D
     const val L2TEXT = 0x5E
     const val F2TEXT = 0x5F
+    const val GETFIELD = 0x60
+    const val SETFIELD = 0x61
+    const val JNZ = 0x62
+    const val JEQ = 0x63
+    const val JNE = 0x64
+    const val JLT = 0x65
+    const val JLE = 0x66
+    const val JGT = 0x67
+    const val JGE = 0x68
+    const val INC = 0x69
+    const val DEC = 0x6A
+    const val ADDI = 0x6B
+    const val SUBI = 0x6C
+    const val MULI = 0x6D
     const val RET = 0x00
 }
 
@@ -196,9 +210,29 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     I2TEXT(Op.I2TEXT, false),
     B2TEXT(Op.B2TEXT, false),
     L2TEXT(Op.L2TEXT, false),
-    F2TEXT(Op.F2TEXT, false);
+    F2TEXT(Op.F2TEXT, false),
+    GETFIELD(Op.GETFIELD, true),
+    SETFIELD(Op.SETFIELD, true),
+    JNZ(Op.JNZ, true),
+    JEQ(Op.JEQ, true),
+    JNE(Op.JNE, true),
+    JLT(Op.JLT, true),
+    JLE(Op.JLE, true),
+    JGT(Op.JGT, true),
+    JGE(Op.JGE, true),
+    INC(Op.INC, true),
+    DEC(Op.DEC, true),
+    ADDI(Op.ADDI, true),
+    SUBI(Op.SUBI, true),
+    MULI(Op.MULI, true);
 
-    internal val isBranch get() = this == JMP || this == JZ || this == CALL
+    internal val isImmediateArithmetic get() = code in Op.ADDI..Op.MULI
+    internal val hasSignedOperand get() = this == PUSH || isImmediateArithmetic
+
+    internal val readsLocal get() = this == LOAD || this == INC || this == DEC
+    internal val isComparisonBranch get() = code in Op.JEQ..Op.JGE
+    internal val isConditionalBranch get() = this == JZ || this == JNZ || isComparisonBranch
+    internal val isBranch get() = this == JMP || isConditionalBranch || this == CALL
 
     internal fun checkOperand(operand: Int, pc: Int, size: Int) {
         if (isBranch) {
@@ -206,8 +240,11 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
                 "$this at pc=$pc: invalid target $operand (code size $size)"
             }
         }
-        if (this == LOAD || this == STORE) require(operand >= 0) {
+        if (readsLocal || this == STORE) require(operand >= 0) {
             "$this at pc=$pc: negative local index $operand"
+        }
+        if (this == GETFIELD || this == SETFIELD) require(operand >= 0) {
+            "$this at pc=$pc: negative field index $operand"
         }
         if (this == FRAME || this == CLEAR) require(operand in 0..LOCAL_LIMIT) {
             "$this at pc=$pc: invalid local count $operand"
@@ -220,6 +257,7 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     }
 
     companion object {
+        internal const val MIN_LOCALS = 10
         const val LOCAL_LIMIT = 256
         const val GLOBAL_COUNT = 256
         private val byteCode = arrayOfNulls<VmCode>(entries.maxOf { it.code } + 1).also { table ->

@@ -16,6 +16,8 @@ class VmBuilder {
     }
 
     fun push(value: Int): VmBuilder = emit(VmCode.PUSH, value)
+    fun increment(index: Int): VmBuilder = emit(VmCode.INC, index)
+    fun decrement(index: Int): VmBuilder = emit(VmCode.DEC, index)
     fun load(index: Int): VmBuilder = emit(VmCode.LOAD, index)
     fun store(index: Int): VmBuilder = emit(VmCode.STORE, index)
     fun loadGlobal(index: Int): VmBuilder = emit(VmCode.GLOAD, index)
@@ -33,6 +35,8 @@ class VmBuilder {
     fun alloc(): VmBuilder = emit(VmCode.ALLOC)
     fun free(): VmBuilder = emit(VmCode.FREE)
     fun len(): VmBuilder = emit(VmCode.LEN)
+    fun getField(index: Int): VmBuilder = emit(VmCode.GETFIELD, index)
+    fun setField(index: Int): VmBuilder = emit(VmCode.SETFIELD, index)
     fun aget(): VmBuilder = emit(VmCode.AGET)
     fun aset(): VmBuilder = emit(VmCode.ASET)
     fun argumentCount(): VmBuilder = emit(VmCode.ARGC)
@@ -90,6 +94,9 @@ class VmBuilder {
     fun assertNe(): VmBuilder = emit(VmCode.ASSERT_NE)
     fun assertArrayEq(): VmBuilder = emit(VmCode.ASSERT_ARRAY_EQ)
     fun ret(): VmBuilder = emit(VmCode.RET)
+    fun addImmediate(value: Int): VmBuilder = emit(VmCode.ADDI, value)
+    fun subtractImmediate(value: Int): VmBuilder = emit(VmCode.SUBI, value)
+    fun multiplyImmediate(value: Int): VmBuilder = emit(VmCode.MULI, value)
     fun add(): VmBuilder = emit(VmCode.ADD)
     fun mul(): VmBuilder = emit(VmCode.MUL)
     fun sub(): VmBuilder = emit(VmCode.SUB)
@@ -123,6 +130,13 @@ class VmBuilder {
     }
 
     fun jump(name: String) = branch(VmCode.JMP, name)
+    fun jumpIfEqual(name: String) = branch(VmCode.JEQ, name)
+    fun jumpIfNotEqual(name: String) = branch(VmCode.JNE, name)
+    fun jumpIfLess(name: String) = branch(VmCode.JLT, name)
+    fun jumpIfLessOrEqual(name: String) = branch(VmCode.JLE, name)
+    fun jumpIfGreater(name: String) = branch(VmCode.JGT, name)
+    fun jumpIfGreaterOrEqual(name: String) = branch(VmCode.JGE, name)
+    fun jumpIfNonzero(name: String) = branch(VmCode.JNZ, name)
     fun jumpIfZero(name: String) = branch(VmCode.JZ, name)
     fun call(name: String) = branch(VmCode.CALL, name)
 

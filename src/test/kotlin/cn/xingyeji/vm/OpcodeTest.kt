@@ -6,7 +6,9 @@ import cn.xingyeji.vmp.vm.assembly.VmDisassembler
 import cn.xingyeji.vmp.vm.model.VmBuilder
 import cn.xingyeji.vmp.vm.model.VmCode
 import cn.xingyeji.vmp.vm.model.VmProgram
+import cn.xingyeji.vmp.vm.model.VmVerificationException
 import cn.xingyeji.vmp.vm.runtime.IntMethodVm
+import cn.xingyeji.vmp.vm.runtime.VmEnvironment
 import cn.xingyeji.vmp.vm.runtime.VmMachine
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
@@ -17,6 +19,120 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class OpcodeTest {
+    @Test fun localUpdatesRespectBoundsAssignmentAndReferenceTags() {
+        val assembler = VmAssembler()
+        for (op in listOf("INC", "DEC")) {
+            assertFailsWith<IllegalArgumentException> { assembler.assemble("$op -1\nRET") }
+            val unassigned = assembler.assemble("$op 0\nLOAD 0\nRET")
+            assertFailsWith<VmVerificationException> { unassigned.verifyLocals(0, true) }
+            unassigned.verifyLocals(1, true)
+            val invalid = assembler.assemble("PUSH 7\n$op 10\nRET")
+            assertFailsWith<VmVerificationException> { invalid.verifyLocals() }
+            val session = VmMachine().debug(invalid)
+            val before = session.step()
+            assertFailsWith<IllegalArgumentException> { session.finish() }
+            assertEquals(before, session.snapshot())
+            val scalar = assembler.assemble("PUSH 1\nALLOC\nSTORE 0\n$op 0\nLOAD 0\nLEN\nRET")
+            assertFailsWith<VmVerificationException> { scalar.verifyReferences() }
+        }
+        // INC turns handle 1 into integer 2. It must not keep the second array alive.
+        val managed = assembler.assemble("""
+            MANAGE
+            PUSH 0
+            ALLOC
+            STORE 0
+            PUSH 0
+            ALLOC
+            DROP
+            INC 0
+            PUSH 1
+            ALLOC
+            LEN
+            RET
+        """.trimIndent())
+        assertEquals(1, VmMachine().run(managed, environment = VmEnvironment(2)))
+        val wide = assembler.assemble("FRAME 256\nPUSH 7\nSTORE 255\nINC 255\nDEC 255\nLOAD 255\nRET")
+        val packed = VmProgram.fromByteArray(wide.toByteArray())
+        assertEquals(wide.words, assembler.assemble(VmDisassembler().disassemble(packed)).words)
+        assertEquals(1, packed.verifyReferences(requireAssignment = true).maxFrameStack)
+        assertEquals(7, VmMachine(stackCapacity = 1).run(packed))
+    }
+
+    @Test fun nonzeroJumpRoundTripsAndChecksBothSuccessors() {
+        val assembler = VmAssembler()
+        val code = VmBuilder().load(0).jumpIfNonzero("yes").push(0).ret().label("yes").push(1).ret().build()
+        val packed = VmProgram.fromByteArray(code.toByteArray())
+        assertEquals(code.words, assembler.assemble(VmDisassembler().disassemble(packed)).words)
+        assertEquals(6, packed.verifyReferences(1, true).reachableInstructions)
+        for (n in listOf(0, -1, Int.MIN_VALUE, 42)) {
+            val fast = VmMachine().debug(packed, intArrayOf(n))
+            val debug = VmMachine().debug(code, intArrayOf(n))
+            debug.step()
+            assertEquals(if (n == 0) 4 else 8, debug.step().pc)
+            assertTrue(debug.snapshot().stack.isEmpty())
+            assertEquals(if (n == 0) 0 else 1, fast.finish())
+            assertEquals(debug.resume(), fast.snapshot())
+            assertEquals(debug.stats(), fast.stats())
+        }
+        for (target in listOf(-2, 1, 8)) {
+            assertFailsWith<IllegalArgumentException> { assembler.assemble("PUSH 1\nJNZ $target\nRET") }
+        }
+        for (body in listOf("JNZ 0", "PUSH 0\nJNZ bad\nPUSH 1\nRET\nbad: DROP",
+            "PUSH 1\nJNZ good\nDROP\ngood: PUSH 1")) {
+            assertFailsWith<VmVerificationException> { assembler.assemble("$body\nRET").verifyStack() }
+        }
+    }
+
+    @Test fun fieldsPreserveManagedReferencesAndSupportWideOffsets() {
+        val code = VmBuilder().push(130).alloc().emit(VmCode.DUP).push(42)
+            .setField(129).getField(129).ret().build()
+        assertEquals(42, VmMachine().run(VmProgram.fromByteArray(code.toByteArray())))
+        val program = VmAssembler().assemble("""
+            MANAGE
+            PUSH 1
+            ALLOC
+            DUP
+            PUSH 1
+            ALLOC
+            SETFIELD 0
+            PUSH 0
+            ALLOC
+            DROP
+            PUSH 0
+            ALLOC
+            DROP
+            GETFIELD 0
+            PUSH 2
+            ALLOC
+            DROP
+            LEN
+            RET
+        """.trimIndent())
+        program.verifyReferences()
+        assertEquals(1, VmMachine().run(program, environment = VmEnvironment(5)))
+    }
+
+    @Test fun fieldFaultsPreserveOperandsAndFailVerificationOnKnownScalars() {
+        for (op in listOf("GETFIELD", "SETFIELD")) {
+            val value = if (op == "SETFIELD") "PUSH 42\n" else ""
+            val assembler = VmAssembler()
+            assertFailsWith<IllegalArgumentException> { assembler.assemble("$op -1\nRET") }
+            for (prefix in listOf("", "PUSH 7\n")) {
+                val bad = assembler.assemble("$prefix$value$op 0\nPUSH 1\nRET")
+                assertFailsWith<VmVerificationException> { bad.verifyReferences() }
+            }
+            val code = assembler.assemble("PUSH 1\nALLOC\n$value$op 1\nRET")
+            val fast = VmMachine().debug(VmProgram.fromByteArray(code.toByteArray()))
+            val debug = VmMachine().debug(code)
+            val failure = assertFailsWith<IllegalArgumentException> { fast.finish() }
+            assertEquals(failure.message, assertFailsWith<IllegalArgumentException> { debug.resume() }.message)
+            assertEquals(debug.snapshot(), fast.snapshot())
+            assertEquals(debug.stats(), fast.stats())
+            assertEquals(if (value.isEmpty()) listOf(1) else listOf(1, 42), fast.snapshot().stack)
+            assertContentEquals(intArrayOf(0), fast.inspectArray(1))
+        }
+    }
+
     private val stackCases = mapOf(
         VmCode.POP2 to listOf(1, 2),
         VmCode.SWAP to listOf(1, 2, 4, 3),

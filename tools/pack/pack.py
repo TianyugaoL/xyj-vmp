@@ -10,7 +10,7 @@ import tempfile
 from datetime import datetime
 import unicodedata
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 GIT = ROOT / ".git"
 OUTPUT = ROOT / "build" / "pack"
 DEVICES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
@@ -46,6 +46,7 @@ def repository_files(folder):
         if path.name.endswith(".lock"):
             raise ValueError(f"Git lock present, retry when Git is idle: {path}")
         if stat.S_ISDIR(check_path(path).st_mode):
+            yield path
             yield from repository_files(path)
         else:
             yield path
@@ -60,24 +61,28 @@ def source_files():
         if mode in (b"120000", b"160000"):
             raise ValueError(f"Tracked link or submodule: {name!r}")
         path = ROOT / name.decode()
-        if os.path.lexists(path) and not path.is_dir():
+        if os.path.lexists(path):
             yield path, mode == b"100755"
     for name in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if name:
             path = ROOT / name.decode()
-            if path.relative_to(ROOT).parts[0] == ".idea" or path.suffix == ".vmp":
+            if path.relative_to(ROOT).parts[0] in {".idea", "build"} or path.suffix == ".vmp":
                 continue
+            if name.endswith(b"/"):
+                raise ValueError(f"Nested repository: {path}")
             yield path, False
 
 
 def snapshot_config(destination):
     # Change only the temporary copy. Preserve remotes, branches and other local settings.
     destination.write_bytes((GIT / "config").read_bytes())
-    settings = {"core.filemode": "false", "core.fsmonitor": "false"}
+    settings = {"core.filemode": "false", "core.fsmonitor": "false", "core.autocrlf": "false"}
     eol = subprocess.run(["git", "config", "--get", "core.autocrlf"], cwd=ROOT,
                          stdout=subprocess.PIPE, check=False)
     if eol.returncode == 0:
         settings["core.autocrlf"] = eol.stdout.decode().strip()
+    elif eol.returncode != 1:
+        eol.check_returncode()
     for key, value in settings.items():
         git("config", "--file", str(destination), key, value)
 
@@ -87,24 +92,26 @@ def pack(archive, config):
     names = {}
 
     def add(path, executable=False):
-        if path in entries:
+        name = path.relative_to(ROOT.parent).as_posix()
+        if name in entries:
             return
         if path != ROOT:
             add(path.parent)
         info = check_path(path)
         check_name(path.name)
-        name = path.relative_to(ROOT.parent).as_posix()
         key = unicodedata.normalize("NFC", name).casefold()
         if names.setdefault(key, name) != name:
             raise ValueError(f"Filename collision: {names[key]} / {name}")
         directory = stat.S_ISDIR(info.st_mode)
-        if not directory and path.parent != GIT and (path.name == "gradlew" or path.suffix == ".sh"):
+        if not directory and GIT not in path.parents and (path.name == "gradlew" or path.suffix == ".sh"):
             executable = True
         if path.parent == GIT / "hooks" and not path.name.endswith(".sample"):
             executable = bool(info.st_mode & stat.S_IXUSR)
         entry = tarfile.TarInfo(name)
         entry.mtime = int(info.st_mtime)
         entry.mode = 0o755 if directory or executable else 0o644
+        if path == GIT or GIT in path.parents:
+            entry.mode &= 0o700
         if directory:
             entry.type = tarfile.DIRTYPE
             archive.addfile(entry)
@@ -115,13 +122,13 @@ def pack(archive, config):
             with path.open("rb") as stream:
                 entry.size = os.fstat(stream.fileno()).st_size
                 archive.addfile(entry, stream)
-        entries[ROOT / Path(*Path(name).parts[1:])] = entry
+        entries[name] = entry
 
     for path, executable in source_files():
         add(path, executable)
     for path in repository_files(GIT):
         add(path)
-    return {entry.name: entry for entry in entries.values()}
+    return entries
 
 
 def verify(path, expected, manifest):
@@ -151,8 +158,12 @@ def main():
     for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates"):
         if os.path.lexists(GIT / name):
             raise ValueError(f"External Git storage: .git/{name}")
-    if git("rev-parse", "--absolute-git-dir").decode().strip() != GIT.as_posix():
+    if Path(git("rev-parse", "--absolute-git-dir").decode().strip()) != GIT:
         raise ValueError("Unexpected Git directory")
+    if Path(git("rev-parse", "--show-toplevel").decode().strip()) != ROOT:
+        raise ValueError("Unexpected Git working tree")
+    if (GIT / "worktrees").exists() or (GIT / "worktrees").is_symlink():
+        raise ValueError("Linked worktrees require a standalone checkout")
     git("fsck", "--full", "--no-dangling")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     base = f"{ROOT.name}-{stamp}"

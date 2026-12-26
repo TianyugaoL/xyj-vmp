@@ -11,6 +11,44 @@ class HeapTest {
     private val vm = VmMachine(maxSteps = 10_000)
     private val assembler = VmAssembler()
 
+    @Test fun deletingAcrossWrappedProbeChainsPreservesSurvivors() {
+        // Handles 7, 23 and 39 hash to slot 15 in the initial 16-slot table.
+        val heap = VmHeap(32, firstHandle = 7)
+        val first = heap.allocate(1)
+        repeat(15) { heap.free(heap.allocate(0)) }
+        val second = heap.allocate(1)
+        repeat(15) { heap.free(heap.allocate(0)) }
+        val third = heap.allocate(1)
+        heap.set(third, 0, 42)
+        heap.free(first)
+        heap.mark(second)
+        heap.mark(third)
+        heap.sweep()
+        heap.free(second)
+        assertFailsWith<IllegalArgumentException> { heap.array(first) }
+        assertEquals(42, heap.get(third, 0))
+        heap.free(third)
+        repeat(64) { heap.free(heap.allocate(0)) }
+        assertEquals(0, heap.used)
+    }
+
+    @Test fun emptyArraysKeepDistinctHandlesAndAccountingAcrossRootlessSweeps() {
+        val heap = VmHeap(64)
+        heap.collect = heap::sweep
+        heap.allocationPc = { 42 }
+        repeat(8) { round ->
+            val first = heap.allocate(0)
+            assertEquals(1 + round * 64, first)
+            assertEquals(1, heap.used)
+            assertEquals(mapOf(first to 42), heap.allocationSites())
+            if (round > 0) assertFailsWith<IllegalArgumentException> { heap.array(first - 1) }
+            repeat(63) { assertEquals(first + it + 1, heap.allocate(0)) }
+            assertEquals(64, heap.used)
+            assertEquals(64, heap.peak)
+            assertTrue(heap.array(first).isEmpty())
+        }
+    }
+
     @Test fun freedCachedHandlesStayInvalidAcrossAllocations() {
         val heap = VmHeap(4)
         val other = heap.allocate(1)

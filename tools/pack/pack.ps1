@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $scriptPath = Join-Path $PSScriptRoot 'pack.py'
-if (Get-Command py.exe -ErrorAction SilentlyContinue) {
-    & py.exe -3 $scriptPath @args
-} else {
+if (Get-Command python.exe -ErrorAction SilentlyContinue) {
     & python.exe $scriptPath @args
+} else {
+    & py.exe -3 $scriptPath @args
 }
 exit $LASTEXITCODE
