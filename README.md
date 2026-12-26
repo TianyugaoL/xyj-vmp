@@ -1,4 +1,32 @@
-# VMP 与 XYJ
+# XYJ VMP
+
+Kotlin/JVM implementation of the XYJ programming language and its optimized integer stack virtual machine.
+
+> Suggested GitHub repository name: **`xyj-vmp`**
+
+XYJ VMP is a compact language toolchain for writing typed, multi-file programs, compiling them to verified bytecode, and distributing them as self-contained `.xyjar` applications. The runtime, compiler, debugger, standard library, and binary format are implemented in Kotlin.
+
+[中文文档](docs/README.md) · [XYJ language reference](docs/vms-language.md) · [VMFlow example](examples/vmflow/README.md) · [Executable archive format](docs/xyjar.md)
+
+## Highlights
+
+- Kotlin-like XYJ syntax with functions, generics, enums, classes, `val` and `var` fields, closures, arrays, and string interpolation
+- Optimizing compiler enabled by default with `-O1`, while `-O0` remains available for compatibility and source-level debugging
+- 110 VM instructions covering integer, long, float, text, arrays, fields, calls, frames, and managed references
+- Multi-file imports with static linking and reproducible `.xyjar` packages containing code, function metadata, and source locations
+- Debugger, stack and reference verification, coverage reports, heap limits, disassembly, formatter, LSP support, and JAR/DEX method protection
+- VMFlow, a real XYJ control-flow analyzer that reads VMP disassembly, finds unreachable blocks, reports paths, and exports Graphviz DOT
+
+## A small XYJ program
+
+```xyj
+fun main() {
+    val scores = arrayOf(93, 58, 44)
+    for (score in scores) {
+        if (score >= 60) { println("Passed: $score") }
+    }
+}
+```
 
 VMP 是 Kotlin/JVM 实现的栈式虚拟机。XYJ 源码使用 `.xyj` 扩展名，用 `fun` 声明函数。编译器自动检查类型，标准库按需加载。
 
