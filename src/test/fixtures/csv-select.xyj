@@ -1,0 +1,32 @@
+// Pass column names after -- to select, reorder or repeat columns by header.
+import "std:csv";
+
+fun main() {
+    if (argc() == 0) { return -1; }
+    using header = csvRead() with freeParts;
+    if (!header || len(header) == 0) { return -1; }
+    using columns = alloc(argc());
+    for (const i in 0 ..< len(columns)) {
+        using name = arg(i);
+        columns[i] = csvColumn(header, name);
+        if (columns[i] < 0) { return -1; }
+    }
+    project(header, columns);
+    let count = 0;
+    while (true) {
+        using row = csvRead() with freeParts;
+        if (!row) { break; }
+        if (len(row) != len(header)) { continue; }
+        project(row, columns);
+        count++;
+    }
+    return count;
+}
+
+fun project(row, columns) {
+    // Borrow the original fields, including duplicates. Only the outer array is ours.
+    using fields = alloc(len(columns));
+    for (const i, column in columns) { fields[i] = row[column]; }
+    csvWrite(fields);
+    return;
+}

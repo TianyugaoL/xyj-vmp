@@ -1,0 +1,20 @@
+import core.book.Ledger
+import core.book.Totals
+import core.book.lookup
+import core.money.format as formatMoney
+
+private fun writeRow(kind: String, name: String, bucket: Totals) {
+    val income = formatMoney(bucket.income)
+    val expense = formatMoney(bucket.expense)
+    val net = formatMoney(bucket.income - bucket.expense)
+    csvWrite(arrayOf(kind, name, toText(bucket.count), income, expense, net))
+}
+
+fun write(ledger: Ledger) {
+    println("type,category,transactions,income,expense,net")
+    for (i in 0 until dequeSize(ledger.order)) {
+        val category: String = dequeGet(ledger.order, i)
+        writeRow("category", category, lookup(ledger, category))
+    }
+    writeRow("total", "", ledger.total)
+}

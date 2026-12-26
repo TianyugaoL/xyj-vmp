@@ -1,0 +1,25 @@
+// Trim comma-separated fields, uppercase ASCII letters and preserve empty fields.
+// This is a plain delimiter format, without CSV quoting.
+import "std:text";
+
+fun main() {
+    let lines = 0;
+    while (true) {
+        const line = readln();
+        if (line == 0) { break; }
+        const fields = split(line, ',');
+        free(line);
+        for (let i = 0; i < len(fields); i++) {
+            const clean = trim(fields[i]);
+            free(fields[i]);
+            fields[i] = upperAscii(clean);
+            free(clean);
+        }
+        const result = join(fields, '|');
+        freeParts(fields);
+        writeln(result);
+        free(result);
+        lines++;
+    }
+    return lines;
+}

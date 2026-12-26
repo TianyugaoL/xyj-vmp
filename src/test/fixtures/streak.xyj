@@ -1,0 +1,34 @@
+// Return the longest run of the same Unicode code point in the first text argument.
+fun main() {
+    if (argc() == 0) { return 0; }
+    using text = arg(0);
+    return longestStreak(text);
+}
+
+fun longestStreak(text) {
+    let best = 0;
+    let run = 0;
+    for (const i, c in text) {
+        if (i != 0 && text[i - 1] == c) {
+            run++;
+        } else {
+            run = 1;
+        }
+        if (run > best) { best = run; }
+    }
+    return best;
+}
+
+fun test_repeated() {
+    using text = "a🌍🌍🌍bb";
+    assertEq(3, longestStreak(text));
+    return;
+}
+
+fun test_boundaries() {
+    using empty = "";
+    using single = "中";
+    assertEq(0, longestStreak(empty));
+    assertEq(1, longestStreak(single));
+    return;
+}

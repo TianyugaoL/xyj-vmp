@@ -1,0 +1,36 @@
+import "std:functional" as seq;
+enum Mode {
+    Add, Multiply
+}
+struct Box<T> {
+    value: T
+}
+fun main() {
+    let matrix: Array<Array<Long>> = [[4000000000L, 2L], [3L, 4L]];
+    let item = Box(matrix[0][0]);
+    let add = makeAdder(item.value);
+    let mode = Mode.Add;
+    let total = mode == Mode.Add ? apply(add, 42L) : 0L;
+    print(total);
+    let average: Float = Float(matrix[1][0] + matrix[1][1]) / 2.0;
+    print(average);
+    return Int(total - item.value);
+}
+fun apply<T, R>(f: Fn<T, R>, x: T): R = f(x);
+fun makeAdder(base: Long) = lambda(x: Long) => base + x;
+fun test_closure() {
+    let offset = makeAdder(4000000000L);
+    assertEq(4000000042L, apply(offset, 42L));
+    return;
+}
+fun test_functional() {
+    let values: Array<Int> = [10, 11];
+    let twice: Fn<Int, Long> = lambda(n) => Long(2 * n);
+    let doubled = seq.map(values, twice);
+    let total = seq.fold(doubled, 0L, lambda(sum: Long, n: Long) => sum + n);
+    assertEq(42L, total);
+    let empty: Array<Int> = [];
+    assert(seq.all(empty, lambda(n: Int) => n > 0));
+    assert(seq.any(doubled, lambda(n: Long) => n == 22L));
+    return;
+}

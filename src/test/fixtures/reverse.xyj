@@ -1,0 +1,25 @@
+// One line at a time. EOF is 0, an empty line is a valid array.
+fun main() {
+    let count = 0;
+    let line = readln();
+    while (line != 0) {
+        let text = reverse(line);
+        writeln(text);
+        free(text);
+        free(line);
+        count = count + 1;
+        line = readln();
+    }
+    return count;
+}
+
+fun reverse(line) {
+    let size = len(line);
+    let result = alloc(size);
+    let i = 0;
+    while (i < size) {
+        result[i] = line[size - i - 1];
+        i = i + 1;
+    }
+    return result;
+}

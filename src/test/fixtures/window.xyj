@@ -1,0 +1,29 @@
+// Sum symmetric pairs after trimming the same number of elements at each end.
+const TRIM = 1;
+
+fun main() {
+    using values = [1, 2, 3, 4, 5];
+    return windowSum(values);
+}
+
+fun windowSum(const values, const trim = TRIM,) {
+    const n = len(values), limit = n / 2;
+    if (trim < 0 || trim > limit) { return 0; }
+    let total = 0;
+    for (let i = trim, j = n - 1 - trim; i <= j; i++, j--) {
+        total += i == j ? pair(values[i]) : pair(values[i], values[j]);
+    }
+    return total;
+}
+
+fun pair(const left, const right = 0) = left + right;
+
+fun test_window() {
+    using odd = [1, 2, 3, 4, 5], even = [1, 2, 3, 4];
+    assertEq(9, windowSum(odd));
+    assertEq(15, windowSum(odd, 0));
+    assertEq(5, windowSum(even));
+    assertEq(0, windowSum(even, 2));
+    assertEq(0, windowSum(odd, -1));
+    return;
+}

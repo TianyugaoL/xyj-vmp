@@ -1,0 +1,44 @@
+// Group the first named column and sum the second. Emit groups in first-seen order.
+import "std:csv";
+import "std:map";
+
+fun main() {
+    if (argc() != 2) { return -1; }
+    using totals = textMapNew() with mapFree;
+    using order = dequeNew(0) with dequeFree;
+    if (!collect(totals, order)) { return -1; }
+    while (dequeSize(order) > 0) {
+        using name = dequePopFront(order);
+        using amount = toText(mapGet(totals, name, 0));
+        writePair(name, amount);
+    }
+    return mapSize(totals);
+}
+
+fun collect(totals, order) {
+    using header = csvRead() with freeParts;
+    if (!header || len(header) == 0) { return false; }
+    using groupName = arg(0);
+    using amountName = arg(1);
+    const group = csvColumn(header, groupName);
+    const amount = csvColumn(header, amountName);
+    if (group < 0 || amount < 0) { return false; }
+    writePair(groupName, amountName);
+    while (true) {
+        using row = csvRead() with freeParts;
+        if (!row) { break; }
+        if (len(row) != len(header)) { continue; }
+        using number = trim(row[amount]);
+        if (!isInt(number)) { continue; }
+        const key = row[group];
+        if (!mapHas(totals, key)) { dequePushBack(order, copy(key)); }
+        mapAdd(totals, key, parseInt(number));
+    }
+    return true;
+}
+
+fun writePair(left, right) {
+    using pair = [left, right];
+    csvWrite(pair);
+    return;
+}

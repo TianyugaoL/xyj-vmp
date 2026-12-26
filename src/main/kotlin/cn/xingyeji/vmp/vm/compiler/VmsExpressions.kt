@@ -1,0 +1,744 @@
+package cn.xingyeji.vmp.vm.compiler
+
+import cn.xingyeji.vmp.vm.model.VmCode
+import cn.xingyeji.vmp.vm.model.VmFunction
+import cn.xingyeji.vmp.vm.source.*
+import java.util.TreeMap
+
+internal fun Compiler.integerExpression() {
+    val token = current
+    val actual = expression()
+    if (typed) checkType(token, "Int", actual)
+}
+
+internal fun Compiler.predicate(level: Int = 0) {
+    val token = current
+    val actual = expression(level)
+    if (typed) checkType(token, "Bool", actual)
+}
+
+internal fun Compiler.condition(token: Token, falseTarget: String) {
+    expect("(")
+    predicate()
+    expect(")")
+    branch(token, VmCode.JZ, falseTarget)
+}
+
+internal fun Compiler.conditional(token: Token): Boolean {
+    val end = builder.forwardTarget(label())
+    var test = token
+    var fallsThrough = false
+    while (true) {
+        val otherwise = builder.forwardTarget(label())
+        condition(test, otherwise)
+        val stops = block()
+        val hasElse = match("else")
+        if (!stops && hasElse) branch(test, VmCode.JMP, end)
+        builder.label(otherwise)
+        fallsThrough = fallsThrough || !stops
+        if (!hasElse) {
+            fallsThrough = true
+            break
+        }
+        test = current
+        if (match("if")) continue
+        if (!block()) fallsThrough = true
+        break
+    }
+    builder.label(end)
+    return !fallsThrough
+}
+
+internal fun Compiler.wideOperation(token: Token, type: String, operation: String) {
+    val op = arithmetic.getValue(type)[operation]
+    if (op != null) {
+        emit(token, op)
+        return
+    }
+    if (operation !in listOf("==", "!=", "<", ">", "<=", ">=")) token.fail("Invalid $type operator $operation")
+    emit(token, when {
+        type == "Long" -> VmCode.LCMP
+        operation == "<" || operation == "<=" -> VmCode.FCMPG
+        else -> VmCode.FCMPL
+    })
+    emit(token, VmCode.PUSH, 0)
+    emit(token, binary.getValue(operation))
+}
+
+// Matching a when label uses the same value semantics as == and !=.
+internal fun Compiler.equality(token: Token, left: String?, right: String?, negate: Boolean) {
+    when {
+        left in arithmetic || right in arithmetic -> {
+            if (left != right) token.fail("Expected $left, got $right")
+            wideOperation(token, checkNotNull(left), if (negate) "!=" else "==")
+        }
+        textComparison(left, right) -> {
+            emit(token, VmCode.TEXT_EQ)
+            if (negate) {
+                emit(token, VmCode.PUSH, 0)
+                emit(token, VmCode.EQ)
+            }
+        }
+        else -> {
+            if (typed || left in enums || right in enums) {
+                checkType(token, left, right)
+                if (left in generics) token.fail("Generic values cannot be compared")
+            }
+            emit(token, if (negate) VmCode.NE else VmCode.EQ)
+        }
+    }
+}
+
+internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSource: Boolean = false): String? {
+    enterSyntax()
+    var type = primary(hint, forSource)
+    while (true) {
+        val op = current
+        val level = precedence[op.text] ?: break
+        if (level < minLevel) break
+        if ((op.text == "-" || op.isMembership()) && startsWhenArm()) break
+        pos++
+        if (op.isMembership()) {
+            membership(op, type)
+            type = "Bool"
+        } else if (op.text == "&&" || op.text == "||") {
+            if (typed) checkType(op, "Bool", type)
+            shortCircuit(op, level + 1)
+            type = "Bool"
+        } else {
+            val start = pos
+            val right = expression(level + 1)
+            val isEquality = op.text == "==" || op.text == "!="
+            when {
+                // readln() uses handle zero for EOF, distinct from an empty string.
+                isEquality && type == "String" && pos == start + 1 && tokens[start].text == "0" ->
+                    emit(op, if (op.text == "==") VmCode.EQ else VmCode.NE)
+                isEquality -> equality(op, type, right, negate = op.text == "!=")
+                type in arithmetic || right in arithmetic -> {
+                    if (type == "Long" && op.text in shifts) {
+                        checkType(op, "Int", right)
+                        wideOperation(op, type, op.text)
+                        continue
+                    }
+                    if (type != right) op.fail("Expected $type, got $right")
+                    wideOperation(op, checkNotNull(type), op.text)
+                    if (op.text in arithmetic.getValue(type)) continue
+                }
+                op.text == "+" && (type == "String" || right == "String") -> {
+                    checkType(op, "String", type)
+                    checkType(op, "String", right)
+                    emit(op, VmCode.CONCAT)
+                    type = "String"
+                    continue
+                }
+                else -> {
+                    if (typed || type in enums || right in enums) {
+                        checkType(op, type, right)
+                        checkType(op, "Int", type)
+                        if (type in generics) op.fail("Generic values cannot be compared")
+                    }
+                    if (type == "String" || right == "String" ||
+                        type in records || right in records) op.fail("Invalid operands for '${op.text}'")
+                    emit(op, binary.getValue(op.text))
+                }
+            }
+            type = if (isEquality || op.text in listOf("<", ">", "<=", ">=")) "Bool" else "Int"
+        }
+    }
+    // Parse both arms at the lowest precedence so a ? b : c ? d : e associates right.
+    if (minLevel == 0 && current.text == "?") {
+        val question = tokens[pos++]
+        if (typed) checkType(question, "Bool", type)
+        type = conditionalValue(question, ":", hint)
+    }
+    nesting--
+    return type
+}
+
+internal fun Compiler.conditionalValue(token: Token, separator: String, hint: String?): String? {
+    val otherwise = builder.forwardTarget(label())
+    val end = builder.forwardTarget(label())
+    branch(token, VmCode.JZ, otherwise)
+    val yes = expression(hint = hint)
+    expect(separator)
+    branch(token, VmCode.JMP, end)
+    builder.label(otherwise)
+    val no = expression(hint = hint)
+    if (typed) checkType(token, yes, no)
+    builder.label(end)
+    return if (yes == no) yes else null
+}
+
+internal fun Compiler.shortCircuit(op: Token, rightLevel: Int) {
+    val onZero = builder.forwardTarget(label())
+    val end = builder.forwardTarget(label())
+    branch(op, VmCode.JZ, onZero)
+    if (op.text == "||") {
+        emit(op, VmCode.PUSH, 1)
+        branch(op, VmCode.JMP, end)
+        builder.label(onZero)
+    }
+    predicate(rightLevel)
+    emit(op, VmCode.PUSH, 0)
+    emit(op, VmCode.NE)
+    if (op.text == "&&") {
+        branch(op, VmCode.JMP, end)
+        builder.label(onZero)
+        emit(op, VmCode.PUSH, 0)
+    }
+    builder.label(end)
+}
+
+internal fun Compiler.endsArguments(index: Int): Boolean = tokens.getOrNull(index)?.text == ")" ||
+    (tokens.getOrNull(index)?.text == "," && tokens.getOrNull(index + 1)?.text == ")")
+
+internal fun Compiler.endArguments() {
+    match(",")
+    expect(")")
+}
+
+internal fun Compiler.directLiteral() = current.literal != null && endsArguments(pos + 1)
+
+internal fun Compiler.stringLiteral(token: Token, value: String) {
+    emit(token, VmCode.PUSH, value.codePointCount(0, value.length))
+    emit(token, VmCode.ALLOC)
+    var offset = 0
+    var index = 0
+    while (offset < value.length) {
+        val cp = value.codePointAt(offset)
+        emit(token, VmCode.DUP)
+        emit(token, VmCode.PUSH, index++)
+        emit(token, VmCode.PUSH, cp)
+        emit(token, VmCode.ASET)
+        offset += Character.charCount(cp)
+    }
+}
+
+internal fun Compiler.stringTemplate() {
+    expect("(")
+    var first = true
+    do {
+        val part = current
+        when (val type = expression()) {
+            "String" -> Unit
+            "Int" -> emit(part, VmCode.I2TEXT)
+            "Bool" -> emit(part, VmCode.B2TEXT)
+            "Long" -> emit(part, VmCode.L2TEXT)
+            "Float" -> emit(part, VmCode.F2TEXT)
+            else -> part.fail("Cannot interpolate ${type ?: "an untyped value"}")
+        }
+        if (!first) emit(part, VmCode.CONCAT)
+        first = false
+    } while (match(","))
+    expect(")")
+}
+
+internal fun Compiler.arrayLiteral(token: Token, hint: String?, close: String = "]"): String {
+    var element = hint?.takeIf { it.startsWith("Array<") }?.arguments()?.single()
+    var homogeneous = true
+    val length = builder.size
+    emit(token, VmCode.PUSH, 0)
+    emit(token, VmCode.ALLOC)
+    var count = 0
+    if (!match(close)) {
+        do {
+            emit(token, VmCode.DUP)
+            emit(token, VmCode.PUSH, count++)
+            val item = current
+            val actual = expression(hint = element)
+            if (typed) checkType(item, element, actual)
+            if (count == 1) element = actual else if (element != actual) homogeneous = false
+            emit(token, VmCode.ASET)
+        } while (match(",") && current.text != close)
+        expect(close)
+    }
+    builder.setArrayLength(length, count)
+    return if (homogeneous && element != null) "Array<$element>" else "Array"
+}
+
+internal fun Compiler.elementType(token: Token, owner: String?): String? = when {
+    owner == "String" -> "Int"
+    owner?.startsWith("Array<") == true -> owner.arguments().single()
+    owner == null || owner == "Array" -> null
+    typed -> token.fail("Expected an array or String, got $owner")
+    else -> null
+}
+
+internal fun Compiler.isLengthProperty(owner: String?, member: String): Boolean = when (member) {
+    "length" -> owner == "String"
+    "size" -> owner == "Array" || owner?.startsWith("Array<") == true
+    else -> false
+}
+
+internal fun Compiler.subscript(owner: String?): String? {
+    if (match("[")) {
+        if (owner?.substringBefore('<') in records) current.fail("Access struct members by name")
+        checkType(current, "Int", expression())
+        expect("]")
+        return elementType(current, owner)
+    }
+    expect(".")
+    val member = name()
+    if (isLengthProperty(owner, member.text)) member.fail("Property '${member.text}' is read-only")
+    val base = owner?.substringBefore('<')
+    val fields = records[base] ?: member.fail("Expected a struct before '${member.text}'")
+    val index = fields.indexOfFirst { it.name == member.text }
+    if (index < 0) member.fail("Unknown field '${member.text}' on $owner")
+    emit(member, VmCode.PUSH, index)
+    val bindings = recordParams[base].orEmpty().zip(checkNotNull(owner).arguments()).toMap()
+    return fields[index].type.specialize(bindings)
+}
+
+internal fun Compiler.construct(token: Token, fields: List<Compiler.Field>): String {
+    val params = recordParams.getValue(token.text)
+    val bindings = TypeBindings(params)
+    emit(token, VmCode.PUSH, fields.size)
+    emit(token, VmCode.ALLOC)
+    for ((i, field) in fields.withIndex()) {
+        if (i > 0) expect(",")
+        emit(token, VmCode.DUP)
+        emit(token, VmCode.PUSH, i)
+        val argument = current
+        val actual = expression()
+        if (params.isEmpty()) checkType(argument, field.type, actual)
+        else bindings.bind(argument, field.type, actual ?: argument.fail("Unknown generic argument"))
+        emit(token, VmCode.ASET)
+    }
+    if (fields.isEmpty()) expect(")") else endArguments()
+    bindings.finish(token)
+    return if (params.isEmpty()) token.text else params.joinToString(",", "${token.text}<", ">") { bindings.types.getValue(it) }
+}
+
+internal fun Compiler.longLiteral(token: Token, negative: Boolean) {
+    val value = ((if (negative) "-" else "") + token.text.dropLast(1))
+        .toLongOrNull() ?: token.fail("Long out of range")
+    emit(token, VmCode.PUSH, (value shr 32).toInt())
+    emit(token, VmCode.PUSH, value.toInt())
+    emit(token, VmCode.LBOX)
+}
+
+internal fun Compiler.loadValue(token: Token): String? {
+    val env = environment
+    if (env != null && locals.none { it.name == token.text }) {
+        val type = env.capture(token)
+        if (type != null) {
+            emit(token, VmCode.LOAD, 0)
+            emit(token, VmCode.PUSH, env.captures.keys.indexOf(token.text) + 1)
+            emit(token, VmCode.AGET)
+            return type
+        }
+    }
+    val slot = slot(token)
+    emit(token, slot.load, slot.index)
+    return slot.type
+}
+
+internal fun Compiler.closure(token: Token, named: Compiler.Signature? = null, hint: String? = null): String {
+    val entry = label()
+    val skip = label()
+    branch(token, VmCode.JMP, skip)
+    builder.label(entry)
+    val entryStart = builder.size
+    val env = Compiler.Environment(environment, locals.toList())
+    val types = mutableListOf<String>()
+    var closureLocals = 0
+    if (named != null) {
+        if (named.typed) infer(token.text)
+        if (named.types.isNotEmpty() || token.text == "main") token.fail("Expected a concrete function")
+        for (param in named.parameters) types += param.type ?: token.fail("Function value needs typed parameters")
+        if (types.size >= VmCode.LOCAL_LIMIT) token.fail("Too many closure arguments")
+        emit(token, VmCode.ENTER, types.size + 1)
+        for (i in types.indices) emit(token, VmCode.LOAD, i + 1)
+        branch(token, VmCode.CALL, token.text)
+        types += named.result ?: token.fail("Function value needs a return type")
+        closureLocals = types.size
+    } else {
+        val peak = peakLocals
+        peakLocals = 0
+        environment = env
+        locals.clear()
+        declare(token.copy(text = "@environment"), 0)
+        val braced = match("{")
+        val expected = hint?.takeIf { it.startsWith("Fn<") }?.arguments()
+        val inputs = expected?.dropLast(1)
+        fun parameter() {
+            val param = name()
+            val type = annotation() ?: inputs?.getOrNull(types.size)
+                ?: param.fail("Cannot infer lambda parameter type")
+            types += type
+            declare(param, 0, true, type = type)
+        }
+        if (!braced) {
+            expect("(")
+            if (!match(")")) {
+                do { parameter() } while (match(","))
+                expect(")")
+            }
+            expect("=")
+            expect(">")
+        } else if (!match("->")) {
+            if (current.text.firstOrNull()?.isNameStart() == true &&
+                tokens[pos + 1].text in listOf(":", ",", "->")) {
+                do { parameter() } while (match(","))
+                expect("->")
+            } else if (inputs?.size == 1) {
+                types += inputs.single()
+                declare(token.copy(text = "it"), 0, true, type = inputs.single())
+            } else if (!inputs.isNullOrEmpty()) token.fail("Expected lambda parameters before '->'")
+        }
+        emit(token, VmCode.ENTER, types.size + 1)
+        val frameIndex = builder.size
+        emit(token, VmCode.FRAME)
+        val resultHint = expected?.last()?.takeUnless { it == "?" }
+        types += expression(hint = resultHint) ?: token.fail("Cannot infer lambda result")
+        if (braced) {
+            match(";")
+            expect("}")
+        }
+        closureLocals = maxOf(types.size, peakLocals)
+        builder.setFrame(frameIndex, closureLocals)
+        environment = env.outer
+        locals.clear()
+        locals.addAll(env.bindings)
+        peakLocals = peak
+    }
+    emit(token, VmCode.RET)
+    val id = entry.removePrefix("@")
+    val name = if (named == null) "@lambda$id" else "@ref${id}_${token.text}"
+    builder.function(name, entryStart, VmFunction.Kind.CLOSURE, types.dropLast(1), types.last(), closureLocals)
+    builder.label(skip)
+    emit(token, VmCode.PUSH, env.captures.size + 1)
+    emit(token, VmCode.ALLOC)
+    emit(token, VmCode.DUP)
+    emit(token, VmCode.PUSH, 0)
+    // An address constant must participate in reachability and relocation.
+    branch(token, VmCode.PUSH, entry)
+    emit(token, VmCode.ASET)
+    for ((i, capture) in env.captures.keys.withIndex()) {
+        emit(token, VmCode.DUP)
+        emit(token, VmCode.PUSH, i + 1)
+        loadValue(token.copy(text = capture))
+        emit(token, VmCode.ASET)
+    }
+    return types.joinToString(",", "Fn<", ">")
+}
+
+internal fun Compiler.invoke(token: Token, type: String?): String {
+    if (type?.startsWith("Fn<") != true) token.fail("Expected a function value")
+    val args = type.arguments()
+    for (i in 0 until args.lastIndex) {
+        if (i > 0) expect(",")
+        checkType(current, args[i], expression(hint = args[i]))
+    }
+    if (args.lastIndex > 0) match(",")
+    expect(")")
+    emit(token, VmCode.INVOKE, args.lastIndex)
+    return args.last()
+}
+
+// One shared helper for every Array<T>. Construct each element by invoking the
+// initializer with its index, so nested rows need not alias one backing array.
+
+internal fun Compiler.emitTabulate(token: Token) {
+    val loop = label()
+    val end = label()
+    builder.label("@tabulate")
+    builder.function("@tabulate", builder.size, VmFunction.Kind.HELPER, listOf("Int", "Fn<Int,T>"), "Array<T>", 4)
+    emit(token, VmCode.ENTER, 2)
+    emit(token, VmCode.LOAD, 0)
+    emit(token, VmCode.ALLOC)
+    emit(token, VmCode.STORE, 2)
+    emit(token, VmCode.PUSH, 0)
+    emit(token, VmCode.STORE, 3)
+    builder.label(loop)
+    emit(token, VmCode.LOAD, 3)
+    emit(token, VmCode.LOAD, 0)
+    emit(token, VmCode.LT)
+    branch(token, VmCode.JZ, end)
+    emit(token, VmCode.LOAD, 2)
+    emit(token, VmCode.LOAD, 3)
+    emit(token, VmCode.LOAD, 1)
+    emit(token, VmCode.LOAD, 3)
+    emit(token, VmCode.INVOKE, 1)
+    emit(token, VmCode.ASET)
+    emit(token, VmCode.LOAD, 3)
+    emit(token, VmCode.PUSH, 1)
+    emit(token, VmCode.ADD)
+    emit(token, VmCode.STORE, 3)
+    branch(token, VmCode.JMP, loop)
+    builder.label(end)
+    emit(token, VmCode.LOAD, 2)
+    emit(token, VmCode.RET)
+}
+
+internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
+    val token = current
+    var type: String? = "Int"
+    when {
+        token.text == "when" && (tokens[pos + 1].text == "{" || hasParenthesizedBlock()) ->
+            type = whenValue(hint)
+        match("if") -> {
+            expect("(")
+            predicate()
+            expect(")")
+            type = conditionalValue(token, "else", hint)
+        }
+        token.text == "lambda" && token.text !in signatures && match("lambda") -> type = closure(token, hint = hint)
+        token.text == "{" -> type = closure(token, hint = hint)
+        match("@template") -> {
+            stringTemplate()
+            type = "String"
+        }
+        token.literal != null -> {
+            pos++
+            stringLiteral(token, token.literal)
+            type = "String"
+        }
+        match("[") -> {
+            type = arrayLiteral(token, hint)
+        }
+        match("-") -> {
+            if (current.isLongLiteral()) {
+                type = "Long"
+                longLiteral(tokens[pos++], true)
+            } else if (current.isMinMagnitude()) {
+                emit(token, VmCode.PUSH, tokens[pos++].integer(negative = true))
+            } else {
+                val operand = expression(Int.MAX_VALUE)
+                if (typed && operand !in numeric) token.fail("Expected numeric operand")
+                type = operand ?: "Int"
+                emit(token, when (type) {
+                    "Float" -> VmCode.FNEG
+                    "Long" -> VmCode.LNEG
+                    else -> VmCode.NEG
+                })
+            }
+        }
+        match("!") -> {
+            type = "Bool"
+            predicate(Int.MAX_VALUE)
+            emit(token, VmCode.PUSH, 0)
+            emit(token, VmCode.EQ)
+        }
+        match("~") -> {
+            val operand = expression(Int.MAX_VALUE)
+            if (operand == "Long") {
+                emit(token, VmCode.LNOT)
+                type = "Long"
+            } else {
+                if (typed || operand in arithmetic) checkType(token, "Int", operand)
+                emit(token, VmCode.NOT)
+            }
+        }
+        match("(") -> {
+            type = expression()
+            expect(")")
+        }
+        match("true") || match("false") -> {
+            type = "Bool"
+            emit(token, VmCode.PUSH, if (token.text == "true") 1 else 0)
+        }
+        token.isLongLiteral() -> {
+            type = "Long"
+            pos++
+            longLiteral(token, false)
+        }
+        token.isFloatLiteral() -> {
+            type = "Float"
+            pos++
+            val value = token.text.toFloatOrNull()?.takeIf { it.isFinite() } ?: token.fail("Invalid Float literal")
+            emit(token, VmCode.PUSH, value.toRawBits())
+        }
+        token.text in enums -> {
+            pos++
+            type = token.text
+            expect(".")
+            val variant = name()
+            val index = enums.getValue(type).indexOf(variant.text)
+            if (index < 0) variant.fail("Unknown variant of $type")
+            emit(token, VmCode.PUSH, index)
+        }
+        token.text in numeric && tokens[pos + 1].text == "(" && token.text !in signatures -> {
+            pos += 2
+            val from = expression()
+            expect(")")
+            if (from !in numeric) token.fail("Expected a number")
+            type = token.text
+            if (from != type) emit(token, VmCode.valueOf("${from!!.first()}2${type.first()}"))
+        }
+        token.text.firstOrNull()?.isDigit() == true -> {
+            pos++
+            emit(token, VmCode.PUSH, token.integer())
+        }
+        token.text == "arrayOf" && tokens[pos + 1].text == "(" && builtinAvailable(token) -> {
+            pos += 2
+            type = arrayLiteral(token, hint, ")")
+        }
+        token.text in builtins -> {
+            pos++
+            expect("(")
+            if (token.text == "len" && directLiteral()) {
+                val value = checkNotNull(tokens[pos++].literal)
+                emit(token, VmCode.PUSH, value.codePointCount(0, value.length))
+            } else {
+                if (token.text != "readln") {
+                    val argument = expression()
+                    if (typed && token.text == "len") elementType(token, argument)
+                    if (typed && token.text == "alloc") checkType(token, "Int", argument)
+                }
+                emit(token, builtins.getValue(token.text))
+            }
+            if (token.text == "readln") expect(")") else endArguments()
+            type = when (token.text) {
+                "readln" -> "String"
+                "alloc" -> if (typed) "Array<Int>" else "Array"
+                else -> "Int"
+            }
+        }
+        else -> {
+            val variable = name()
+            type = when {
+                startsLambdaCall(variable, pos) -> call(variable, bareLambda = true)
+                current.text == "(" && !startsWhenArm() -> {
+                    pos++
+                    call(variable)
+                }
+                variable.text in signatures && locals.none { it.name == variable.text } &&
+                    environment?.contains(variable.text) != true ->
+                    closure(variable, signature(variable))
+                else -> loadValue(variable)
+            }
+        }
+    }
+    while (current.text == "[" || current.text == "." || current.text == "(") {
+        if (startsWhenArm()) break
+        if (match("(")) {
+            type = invoke(token, type)
+            continue
+        }
+        val index = current
+        if (forSource && index.text == "." && tokens[pos + 1].text == "indices" &&
+            (type == "String" || type == "Array" || type?.startsWith("Array<") == true)) break
+        if (index.text == "." && isLengthProperty(type, tokens[pos + 1].text)) {
+            pos += 2
+            emit(index, VmCode.LEN)
+            type = "Int"
+            continue
+        }
+        if (index.text == "." && (type == "String" || type == "Array" || type?.startsWith("Array<") == true)) {
+            val member = tokens[pos + 1]
+            if (VmsLibrary.isLengthCall(tokens, pos + 1)) {
+                pos += 4
+                emit(member, VmCode.LEN)
+                type = "Int"
+                if (member.text != "count") {
+                    emit(member, VmCode.PUSH, 0)
+                    emit(member, if (member.text == "isEmpty") VmCode.EQ else VmCode.NE)
+                    type = "Bool"
+                }
+                continue
+            }
+            val target = VmsLibrary.arrayExtensions[member.text]?.let(symbols.extensions::get)
+            if (target != null && type.startsWith("Array<")) {
+                pos += 2
+                val bare = trailingLambda()
+                if (!bare) expect("(")
+                if (member.text == "sum") checkType(member, "Array<Int>", type)
+                type = call(member.copy(text = target), bareLambda = bare, receiver = type)
+                continue
+            }
+        }
+        type = subscript(type)
+        emit(index, VmCode.AGET)
+    }
+    return type
+}
+
+internal fun Compiler.builtinAvailable(token: Token) = token.text !in signatures && token.text !in records &&
+    token.text !in globals && locals.none { it.name == token.text }
+
+internal fun Compiler.startsLambdaCall(token: Token, index: Int): Boolean {
+    val next = tokens.getOrNull(index) ?: return false
+    if (next.text != "{" || next.line != token.line) return false
+    return signatures[token.text]?.parameters?.singleOrNull()?.type?.startsWith("Fn<") == true
+}
+
+internal fun Compiler.trailingLambda() = current.text == "{" && tokens[pos - 1].line == current.line
+
+internal fun Compiler.call(token: Token, bareLambda: Boolean = false, receiver: String? = null): String? {
+    if (receiver == null && !bareLambda && (locals.lastOrNull { it.name == token.text }?.type?.startsWith("Fn<") == true ||
+        globalTypes[token.text]?.startsWith("Fn<") == true ||
+        environment?.capture(token)?.startsWith("Fn<") == true)) {
+        return invoke(token, loadValue(token))
+    }
+    if (token.text == "tabulate" && token.text !in signatures) {
+        checkType(current, "Int", expression())
+        val factory = if (match(")")) {
+            if (!trailingLambda()) token.fail("Expected tabulate initializer")
+            closure(current, hint = "Fn<Int,?>")
+        } else {
+            expect(",")
+            expression(hint = "Fn<Int,?>").also { expect(")") }
+        }
+        if (factory?.startsWith("Fn<Int,") != true || factory.arguments().size != 2) {
+            token.fail("Expected Fn<Int,T> initializer")
+        }
+        tabulateSource = token
+        branch(token, VmCode.CALL, "@tabulate")
+        return "Array<${factory.arguments().last()}>"
+    }
+    records[token.text]?.let { return construct(token, it) }
+    if (token.text == "main") token.fail("main is the entry point and cannot be called")
+    if (endsArguments(pos + 1)) checkManagedUse(current, "clean up", token.text)
+    val declared = signatures[token.text]
+    val bindings = TypeBindings(declared?.types.orEmpty())
+    var count = 0
+    fun bind(argument: Token, actual: String?) {
+        val parameter = declared?.parameters?.getOrNull(count)
+        if (typed && declared?.typed == true && parameter != null && parameter.type == null) {
+            if (actual != null && actual.dependsOn(generics)) argument.fail("Annotate generic callee parameters")
+            parameter.type = actual
+        }
+        val expected = parameter?.type
+        if (expected != null && declared.types.isNotEmpty()) {
+            bindings.bind(argument, expected, actual ?: argument.fail("Unknown generic argument"))
+        } else checkType(argument, if (token.text == "arg" && declared == null) "Int" else expected, actual)
+        count++
+    }
+    // The receiver is already on the stack. Bind it before inferring lambda parameters.
+    if (receiver != null) bind(token, receiver)
+    fun argument(trailing: Boolean) {
+        val argument = current
+        val hint = declared?.parameters?.getOrNull(count)?.type?.let(bindings::argumentHint)
+        bind(argument, if (trailing) closure(argument, hint = hint) else expression(hint = hint))
+    }
+    if (!bareLambda && !match(")")) {
+        do { argument(trailing = false) } while (match(",") && current.text != ")")
+        expect(")")
+    }
+    if (trailingLambda() && declared != null && count == declared.parameters.lastIndex &&
+        declared.parameters[count].type?.startsWith("Fn<") == true) argument(trailing = true)
+    if ((token.text == "argc" || token.text == "arg") && token.text !in signatures) {
+        val expected = if (token.text == "argc") 0 else 1
+        if (count != expected) token.fail("${token.text} expects $expected arguments, got $count")
+        emit(token, if (expected == 0) VmCode.ARGC else VmCode.ARG)
+        return if (expected == 0) "Int" else "String"
+    }
+    val signature = signature(token)
+    val total = signature.parameters.size
+    if (count !in signature.required..total) {
+        val expected = if (signature.required == total) "$total" else "${signature.required}..$total"
+        token.fail("${token.text} expects $expected arguments, got $count")
+    }
+    if (signature.typed && (typed || signature.result == null && signature.parameters.all { it.type != null })) infer(token.text)
+    if (signature.runtimeDefaults && count < total) {
+        branch(token, VmCode.CALL, "${token.text}@$count")
+    } else {
+        for (i in count until total) {
+            emit(token, VmCode.PUSH, checkNotNull(signature.parameters[i].constant))
+        }
+        branch(token, VmCode.CALL, token.text)
+    }
+    bindings.finish(token)
+    return signature.result?.specialize(bindings.types) ?: signature.libraryResult
+}

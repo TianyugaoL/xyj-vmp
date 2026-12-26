@@ -1,0 +1,59 @@
+import "std:csv";
+
+fun test_csv_quotes_and_unicode() {
+    using source = ",\"北,京\",\"A\"\"B\",🌍,";
+    assert(csvValid(source));
+    using row = csvParse(source) with freeParts;
+    assertEq(5, len(row));
+    assertEq(0, len(row[0]));
+    assertEq(0, len(row[4]));
+    using city = "北,京";
+    using label = "A\"B";
+    assertArrayEq(city, row[1]);
+    assertArrayEq(label, row[2]);
+    assertEq(1, csvColumn(row, city));
+    using formatted = csvFormat(row);
+    assertArrayEq(source, formatted);
+    return;
+}
+
+fun test_csv_empty_fields() {
+    using empty = "";
+    using blank = csvParse(empty) with freeParts;
+    assertEq(1, len(blank));
+    assertEq(0, len(blank[0]));
+    using quoted = "\"\",,";
+    using row = csvParse(quoted) with freeParts;
+    assertEq(3, len(row));
+    assertEq(0, csvColumn(row, empty));
+    assertEq(-1, csvColumn(row, quoted));
+    using canonical = csvFormat(row);
+    using expected = ",,";
+    assertArrayEq(expected, canonical);
+    return;
+}
+
+fun test_csv_multiline_roundtrip() {
+    using text = "A\r\nB\"";
+    using plain = " 中 ";
+    using original = [text, plain];
+    using record = csvFormat(original);
+    using row = csvParse(record) with freeParts;
+    assertEq(2, len(row));
+    assertArrayEq(text, row[0]);
+    assertArrayEq(plain, row[1]);
+    using escaped = csvQuote(text);
+    using expected = "\"A\r\nB\"\"\"";
+    assertArrayEq(expected, escaped);
+    return;
+}
+
+fun test_csv_malformed_rows() {
+    using bad = ["\"unclosed", "q\"x", "\"q\"x", "\"x\" ,y", "x\ny", "x\ry"] with freeParts;
+    for (const text in bad) {
+        assert(!csvValid(text));
+        using row = csvParse(text) with freeParts;
+        assertEq(0, len(row));
+    }
+    return;
+}

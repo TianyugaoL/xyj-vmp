@@ -1,0 +1,10 @@
+// 基准：顺序整数循环（while + 局部变量更新）。
+fun main(n) {
+    let sum = 0;
+    let i = 0;
+    while (i < n) {
+        sum += i;
+        i++;
+    }
+    return sum;
+}

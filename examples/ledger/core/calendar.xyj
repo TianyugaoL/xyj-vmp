@@ -1,0 +1,29 @@
+private fun digits(text: String, start: Int, end: Int): Int {
+    var value = 0
+    for (i in start until end) {
+        val digit = text[i]
+        if (digit !in '0'..'9') { return -1 }
+        value = value * 10 + digit - '0'
+    }
+    return value
+}
+
+private fun validPrefix(text: String): Bool {
+    val month = digits(text, 5, 7)
+    return text[4] == '-' && digits(text, 0, 4) > 0 && month in 1..12
+}
+
+fun validMonth(text: String) = text.length == 7 && validPrefix(text)
+
+fun validDate(text: String): Bool {
+    if (text.length != 10 || !validPrefix(text) || text[7] != '-') { return false }
+    val year = digits(text, 0, 4)
+    val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    val limit = when (digits(text, 5, 7)) {
+        2 -> if (leap) 29 else 28
+        4, 6, 9, 11 -> 30
+        else -> 31
+    }
+    val day = digits(text, 8, 10)
+    return day in 1..limit
+}

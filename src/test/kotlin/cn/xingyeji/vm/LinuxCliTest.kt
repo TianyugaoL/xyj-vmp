@@ -1,0 +1,288 @@
+package cn.xingyeji.vm
+
+import cn.xingyeji.vmp.cli.VmCli
+import java.util.HexFormat
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+
+class LinuxCliTest {
+    private val source = "src/test/fixtures/recursive-sum.vmasm"
+    private val reverse = "src/test/fixtures/reverse.vmasm"
+
+    @Test fun filterOutputAndDiagnosticsUseDifferentStreams() {
+        val data = ArrayDeque(listOf("abc", "", "🪐火"))
+        val output = mutableListOf<String>()
+        val diagnostics = mutableListOf<String>()
+        val cli = VmCli({ data.removeFirstOrNull() }, { output.add(it) }, { diagnostics.add(it) })
+        cli.execute(listOf("run", "--stats", "--quiet", "--heap-size=8", reverse))
+        assertEquals(listOf("cba", "", "火🪐"), output)
+        assertContains(diagnostics.single(), "heapUsed=0 heapPeak=8 elapsedNs=")
+        assertEquals(listOf("cba", "1"), invoke("run", reverse, stdin = "abc"))
+        assertFailsWith<IllegalArgumentException> { invoke("run", "--heap-size=0", reverse) }
+        assertFailsWith<IllegalArgumentException> { invoke("run", "--quiet=true", reverse) }
+    }
+
+    @Test fun debugReadsDataFromFileAndCommandsFromStdin() {
+        val dir = createTempDirectory("vmp-data").toFile()
+        val data = dir.resolve("test input.txt")
+        try {
+            data.writeText("A中\n")
+            val trace = invoke("debug", "--input", data.path, reverse, stdin = "s\nmem 1\nstats\nc")
+            assertContains(trace, "array=1 length=2 [65, 20013]")
+            assertContains(trace, "steps=1 stackPeak=1 callPeak=0 heapUsed=3 heapPeak=3")
+            assertContains(trace, "中A")
+            assertEquals("result=1", trace.last())
+            val sourceText = "READLN\nLEN"
+            assertEquals(listOf("2"), invoke("run", "--input", data.path, "-", stdin = sourceText))
+            assertEquals("result=0", invoke("debug", reverse, stdin = "c").last())
+        } finally {
+            data.delete()
+            dir.delete()
+        }
+    }
+
+    private fun invoke(vararg args: String, stdin: String = ""): List<String> {
+        val input = stdin.lineSequence().iterator()
+        val lines = mutableListOf<String>()
+        VmCli({ if (input.hasNext()) input.next() else null }, { lines.add(it) }).execute(args.toList())
+        return lines
+    }
+
+    @Test fun inputPipesAndNegativeArguments() {
+        assertEquals(listOf("-12"), invoke("run", "-", "-4", stdin = "LOAD 0\nPUSH 3\nMUL"))
+        val listing = invoke("disassemble", "-", stdin = "PUSH 42").single()
+        assertEquals(listOf("42"), invoke("run", "-", stdin = listing))
+        assertFailsWith<IllegalArgumentException> { invoke("debug", "-") }
+    }
+
+    @Test fun assembleFromStdinAndRunBinary() {
+        val dir = createTempDirectory("vmp-cli").toFile()
+        val file = dir.resolve("answer.vmp")
+        try {
+            invoke("assemble", "-", file.path, stdin = "PUSH 42")
+            assertEquals(listOf("42"), invoke("run", file.path))
+            val trace = invoke("debug", file.path, stdin = "sl\nnl\nb missing\nb 2\nc\nc")
+            assertEquals(2, trace.count { it == "No source lines available. Use s or n." })
+            assertTrue(trace.filter { it.startsWith("pc=") }.take(3).all { "steps=0 " in it })
+            assertContains(trace, "Invalid breakpoint")
+            assertEquals("result=42", trace.last())
+        } finally {
+            file.delete()
+            dir.delete()
+        }
+    }
+
+    @Test fun compileExplainsIncorrectArgumentsWithoutDumpingGlobalHelp() {
+        fun reject(vararg args: String, expected: String) {
+            val error = assertFailsWith<IllegalArgumentException> { invoke("compile", *args) }
+            val message = error.message.orEmpty()
+            assertContains(message, expected)
+            assertFalse(message.contains("vmp debug"))
+        }
+        reject("src/test/fixtures/sum.xyj", expected = "<output.vmp>")
+        reject("-O0", source, "out.vmp", expected = "vmp assemble")
+        reject("src/test/fixtures/sum.xyj", "out.txt", expected = ".vmp output")
+    }
+
+    @Test fun disassembleBytesKeepsSourceLabelsAndHonorsOptimization() {
+        val text = "start: JMP start\nunused: PUSH 999\nRET"
+        val listing = invoke("disassemble", "--bytes", "-", stdin = text).single()
+        assertContains(listing, "start:\n00000010  80")
+        assertContains(listing, "0: JMP start")
+        assertContains(listing, "unused:\n00000011  03 CE 0F")
+        assertEquals("0: JMP 0\n2: PUSH 999\n4: RET", invoke("disassemble", "-", stdin = text).single())
+        val vms = "fun main(){ return 6 * 7; }"
+        val unoptimized = invoke("disassemble", "--bytes", "--xyj", "-O0", "-", stdin = vms).single()
+        assertContains(unoptimized, "main:  ; function")
+        assertContains(unoptimized, "00000010  D7")
+        assertContains(unoptimized, "4: MUL")
+        val optimized = invoke("disassemble", "-O1", "--xyj", "--bytes", "-", stdin = vms).single()
+        assertContains(optimized, "0: PUSH 42")
+        val recursive = invoke("disassemble", "--bytes", "src/test/fixtures/factorial.xyj").single()
+        assertContains(recursive, "CALL factorial")
+        assertContains(recursive, "factorial:  ; function")
+        assertFailsWith<IllegalArgumentException> { invoke("disassemble", "--bytes", "--bytes", "-") }
+        assertFailsWith<IllegalArgumentException> { invoke("disassemble", "--bytes", "-O0", "-O1", "-") }
+        assertFailsWith<IllegalArgumentException> { invoke("disassemble", "--bytes", "--xyj", source) }
+    }
+
+    @Test fun sourceFunctionsShareSignaturesAndBreakpointsWithTheVerifier() {
+        val path = "src/test/fixtures/typed.xyj"
+        val functions = invoke("debug", path, stdin = "functions\nq")
+        val closure = functions.first { " @lambda" in it && "(Long) -> Long" in it }
+        assertContains(closure, "slots=2 maxLocals=2")
+        val name = closure.substringAfter(' ').substringBefore('(')
+        val trace = invoke("debug", path, stdin = "b $name\nc\nbt\nq")
+        assertTrue(trace.any { it.startsWith("#0 $name pc=") })
+        val listing = invoke("disassemble", "--bytes", "-O0", path).single()
+        assertContains(listing, "$name:  ; function $name(Long) -> Long")
+        assertTrue(invoke("verify", path).single().startsWith("OK "))
+        assertEquals(listOf("4000000042", "3.5", "42"), invoke("run", "--verify", path))
+        assertTrue(invoke("debug", source, stdin = "functions\nq").any { it.startsWith("No function metadata") })
+    }
+
+    @Test fun inspectReportsOnlyValidatedFileBytesWithoutReencodingOrRunning() {
+        val dir = createTempDirectory("vmp-inspect").toFile()
+        val file = dir.resolve("mixed forms.VMP")
+        try {
+            // PUSH -1 is short, PUSH 1 deliberately uses a full operand.
+            val bytes = HexFormat.of().parseHex("564d5000000000030000000847fdc285d003020100")
+            file.writeBytes(bytes)
+            val listing = invoke("disassemble", "--bytes", file.path).single()
+            assertContains(listing, "00000011  03 02")
+            assertContains(listing, "00000013  01")
+            assertFailsWith<IllegalArgumentException> { invoke("disassemble", "--bytes", "-O1", file.path) }
+            assertEquals(listOf(
+                "format=v3 fileBytes=21 headerBytes=16 bodyBytes=5",
+                "instructions=4 decodedBytes=32 shortForms=1",
+                "opcode=PUSH count=2 bytes=3 shortForms=1",
+                "opcode=ADD count=1 bytes=1 shortForms=0",
+                "opcode=RET count=1 bytes=1 shortForms=0"
+            ), invoke("inspect", file.path))
+            assertContentEquals(bytes, file.readBytes())
+            file.writeBytes(bytes.copyOf().also { it[16] = 0 })
+            val lines = mutableListOf<String>()
+            val cli = VmCli({ error("unexpected input") }, lines::add)
+            val error = assertFailsWith<IllegalArgumentException> { cli.execute(listOf("inspect", file.path)) }
+            assertContains(error.message.orEmpty(), "checksum")
+            assertFailsWith<IllegalArgumentException> { cli.execute(listOf("disassemble", "--bytes", file.path)) }
+            assertTrue(lines.isEmpty())
+            assertFailsWith<IllegalArgumentException> { invoke("inspect") }
+            assertFailsWith<IllegalArgumentException> { invoke("inspect", "-") }
+            assertFailsWith<IllegalArgumentException> { invoke("inspect", source) }
+            assertFailsWith<IllegalArgumentException> { invoke("inspect", file.path, file.path) }
+        } finally {
+            file.delete()
+            dir.delete()
+        }
+    }
+
+    @Test fun lineStepsEnterAndSkipRecursiveCalls() {
+        val file = "src/test/fixtures/factorial.xyj"
+        val enter = invoke("debug", file, "3", stdin = "b :10\nc\nsl\nbt")
+        assertTrue(enter.any { it.startsWith("#0 factorial ") && it.endsWith(" line=6") })
+        assertTrue(enter.any { it.startsWith("#1 factorial ") && it.endsWith(" line=10") })
+
+        val over = invoke("debug", file, "3", stdin = "b :10\nc\nb :10\nnl\nc")
+        val afterCall = over.filter { it.startsWith("pc=") }.takeLast(2).first()
+        assertContains(afterCall, "locals=[3, 2,")
+        assertTrue(afterCall.endsWith(" line=11"))
+        assertEquals("result=6", over.last())
+    }
+
+    @Test fun nextLineHonorsModuleBreakpointsAndResumesOnce() {
+        val trace = invoke("debug", "src/test/fixtures/modules.xyj", "3",
+            stdin = "b :5\nc\nb lib/numbers.xyj:2\nnl\nbt\nc")
+        assertTrue(trace.any { it.startsWith("#0 sumOdd ") && it.endsWith(" file=lib/numbers.xyj line=2") })
+        assertTrue(trace.any { it.startsWith("#1 main ") && it.endsWith(" line=5") })
+        assertEquals("result=4", trace.last())
+    }
+
+    @Test fun lineStepsRespectInstructionBudget() {
+        val fault = assertFailsWith<IllegalStateException> {
+            invoke("debug", "--max-steps=1", "src/test/fixtures/factorial.xyj", "3", stdin = "nl")
+        }
+        assertContains(fault.message.orEmpty(), "steps limit")
+    }
+
+    @Test fun labelStopsAndTrace() {
+        val lines = invoke("debug", "--max-depth", "5", source, "3", stdin = "b body\nc\nc\nbt\nb body\nc")
+        assertTrue(lines.any { it.startsWith("#0 sum pc=8 locals=[2,") })
+        assertTrue(lines.any { it.startsWith("#1 sum pc=22 locals=[3,") })
+        assertTrue(lines.any { it.startsWith("#2 main pc=2 locals=[3,") })
+        assertEquals("result=6", lines.last())
+    }
+
+    @Test fun automaticLimitsHandleDeepCallsLargeStacksAndCompiledFiles() {
+        val dir = createTempDirectory("vmp-auto").toFile()
+        try {
+            val binary = dir.resolve("sum.vmp").path
+            invoke("assemble", source, binary)
+            for (file in listOf(source, binary)) {
+                assertEquals(listOf("500500"), invoke("run", file, "1000"))
+                assertEquals(listOf("5050"), invoke("run", "--stack-size=2", file, "100"))
+                assertEquals("result=5050", invoke("debug", file, "100", stdin = "c").last())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+        val pushes = "PUSH 1\n".repeat(300) + "ADD\n".repeat(299)
+        assertEquals(listOf("300"), invoke("run", "-", stdin = pushes))
+        val error = assertFails { invoke("run", "--stack-size=256", "-", stdin = pushes) }
+        assertContains(error.message.orEmpty(), "stack overflow")
+    }
+
+    @Test fun automaticHeapGrowsForLiveArraysAndHonorsExplicitLimits() {
+        val program = "fun main(){let a=alloc(40000);a[0]=7;let b=alloc(70000);return a[0]+len(b);}"
+        assertEquals(listOf("70007"), invoke("run", "--xyj", "-", stdin = program))
+        val error = assertFails { invoke("run", "--xyj", "--heap-size=100000", "-", stdin = program) }
+        assertContains(error.message.orEmpty(), "Heap limit")
+    }
+
+    @Test fun onlySandboxImposesTheDefaultInstructionBudget() {
+        val loop = """
+            loop: LOAD 0
+                  PUSH 1
+                  SUB
+                  STORE 0
+                  LOAD 0
+                  JZ done
+                  JMP loop
+            done: LOAD 0
+                  RET
+        """.trimIndent()
+        assertEquals(listOf("0"), invoke("run", "-", "1500000", stdin = loop))
+        val fault = assertFails { invoke("run", "--sandbox", "-", "1500000", stdin = loop) }
+        assertContains(fault.message.orEmpty(), "steps=10000000: steps limit")
+        assertEquals(listOf("0"), invoke("run", "--max-steps=2147483648", "--sandbox", "-", "2", stdin = loop))
+    }
+
+    @Test fun sandboxBoundsStackFramesAndHeapIndependently() {
+        val stack = """
+            loop: PUSH 1
+                  LOAD 0
+                  PUSH 1
+                  SUB
+                  DUP
+                  STORE 0
+                  JZ done
+                  JMP loop
+            done: RET
+        """.trimIndent()
+        assertEquals(listOf("1"), invoke("run", "-", "65537", stdin = stack))
+        val overflow = assertFails { invoke("run", "--sandbox", "-", "65537", stdin = stack) }
+        assertContains(overflow.message.orEmpty(), "stack overflow")
+        assertEquals(listOf("33558528"), invoke("run", source, "8192"))
+        val depth = assertFails { invoke("run", "--sandbox", source, "8192") }
+        assertContains(depth.message.orEmpty(), "call stack overflow")
+        assertEquals("result=6", invoke("debug", "--sandbox", source, "3", stdin = "c").last())
+
+        val heap = "PUSH 1048576\nALLOC\nLEN\nRET"
+        assertEquals(listOf("1048576"), invoke("run", "-", stdin = heap))
+        val limit = assertFails { invoke("run", "--sandbox", "-", stdin = heap) }
+        assertContains(limit.message.orEmpty(), "Heap limit")
+        assertEquals(listOf("1048576"), invoke("run", "--sandbox", "--heap-size=1048577", "-", stdin = heap))
+    }
+
+    @Test fun independentLimitsAndSourceDiagnostics() {
+        val options = arrayOf("--stack-size", "2", "--max-depth=101")
+        assertEquals(listOf("5050"), invoke("run", *options, source, "100"))
+        val fault = assertFailsWith<IllegalStateException> {
+            invoke("run", "--max-steps", "2", source, "3")
+        }
+        assertContains(fault.message.orEmpty(), "$source:6 pc=6 ENTER steps=2")
+        assertContains(fault.message.orEmpty(), "steps limit")
+        val overflow = assertFailsWith<IllegalStateException> {
+            invoke("debug", "--max-depth=1", source, "3", stdin = "c")
+        }
+        assertContains(overflow.message.orEmpty(), "call stack overflow")
+    }
+
+    @Test fun invalidLimitsFailBeforeExecution() {
+        for (option in listOf("--max-steps=0", "--max-steps=9223372036854775808", "--sandbox=true", "--max-depth=-1", "--stack-size=2147483648", "--unknown")) {
+            assertFailsWith<IllegalArgumentException> { invoke("run", option, source, "3") }
+        }
+        assertFailsWith<IllegalArgumentException> { invoke("run", "--max-steps=10", "--max-steps=3", source) }
+        assertFailsWith<IllegalArgumentException> { invoke("run", "--stack-size") }
+    }
+}

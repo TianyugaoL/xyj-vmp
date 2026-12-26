@@ -1,0 +1,10 @@
+// 基准：递归调用。
+fun main(n) {
+    return fib(n);
+}
+fun fib(n): Int {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}

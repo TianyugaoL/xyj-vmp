@@ -1,0 +1,15 @@
+// 基准：严格模式的闭包调用、结构体字段、Long 与 Float。
+struct Point {
+    x: Int, y: Int
+}
+fun apply(f: Fn<Int, Int>, x: Int): Int = f(x);
+fun main(n: Int): Int {
+    let total = 0L;
+    let point = Point(1, 2);
+    let transform: Fn<Int, Int> = lambda(x: Int) => x * 2 + point.y;
+    for (let i = 0; i < n; i++) {
+        total += Long(apply(transform, i) + point.x);
+    }
+    let average: Float = Float(total) / Float(n);
+    return Int(average);
+}

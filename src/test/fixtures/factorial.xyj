@@ -1,0 +1,12 @@
+// 0 <= n <= 12 for a 32-bit result.
+fun main(n) {
+    return factorial(n);
+}
+
+fun factorial(n): Int {
+    if (n <= 1) {
+        return 1;
+    }
+    let previous = factorial(n - 1);
+    return n * previous;
+}

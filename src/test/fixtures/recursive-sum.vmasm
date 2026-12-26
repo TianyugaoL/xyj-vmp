@@ -1,0 +1,19 @@
+# sum(n) = n + sum(n - 1), or 0 when n <= 0
+LOAD 0
+CALL sum
+RET
+
+sum: ENTER 1
+body: LOAD 0
+      PUSH 0
+      GT
+      JZ base
+      LOAD 0
+      PUSH 1
+      SUB
+      CALL sum
+      LOAD 0      # This frame still has its original n.
+      ADD
+      RET
+base: PUSH 0
+      RET

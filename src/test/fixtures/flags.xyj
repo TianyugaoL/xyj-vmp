@@ -1,0 +1,12 @@
+// Pack two low bytes into one 16-bit integer, then show the two bytes.
+const BYTE = 0xFF;
+const WIDTH = 0b1000;
+
+fun main(high, low) {
+    let packed = high & BYTE;
+    packed <<= WIDTH;
+    packed |= low & BYTE;
+    print(packed >>> WIDTH);
+    print(packed & BYTE);
+    return packed;
+}

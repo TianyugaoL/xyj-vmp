@@ -1,0 +1,108 @@
+// A stable handle points to [buffer, head, size]. Elements are borrowed integer values.
+// The size limit keeps head + logical index within signed 32-bit arithmetic.
+fun dequeNew(capacity) {
+    assert(capacity >= 0 && capacity <= 0x4000_0000);
+    return [alloc(capacity), 0, 0];
+}
+
+fun dequeSize(q) {
+    return q[2];
+}
+
+fun dequeCapacity(q) {
+    return len(q[0]);
+}
+
+fun dequeGet(q, index) {
+    assert(index >= 0 && index < q[2]);
+    const buffer = q[0];
+    return buffer[(q[1] + index) % len(buffer)];
+}
+
+// Return the old value so the caller can reclaim an element if needed.
+fun dequeSet(q, index, value) {
+    assert(index >= 0 && index < q[2]);
+    const buffer = q[0];
+    const at = (q[1] + index) % len(buffer);
+    const old = buffer[at];
+    buffer[at] = value;
+    return old;
+}
+
+fun dequeFirst(q) {
+    return dequeGet(q, 0);
+}
+
+fun dequeLast(q) {
+    return dequeGet(q, q[2] - 1);
+}
+
+fun _dequeCopy(q, capacity) {
+    const result = alloc(capacity);
+    const buffer = q[0];
+    const head = q[1];
+    for (const i in 0 ..< q[2]) {
+        result[i] = buffer[(head + i) % len(buffer)];
+    }
+    return result;
+}
+
+// Reserve never shrinks a live buffer. Copy in logical order before changing the handle.
+fun dequeReserve(q, capacity) {
+    assert(capacity >= 0 && capacity <= 0x4000_0000);
+    if (capacity <= len(q[0])) { return len(q[0]); }
+    const next = _dequeCopy(q, capacity);
+    free(q[0]);
+    q[0] = next;
+    q[1] = 0;
+    return capacity;
+}
+
+fun dequePushBack(q, value) {
+    const size = q[2];
+    if (size == len(q[0])) { dequeReserve(q, size ? size * 2 : 4); }
+    const buffer = q[0];
+    buffer[(q[1] + size) % len(buffer)] = value;
+    q[2] = size + 1;
+    return size + 1;
+}
+
+fun dequePushFront(q, value) {
+    const size = q[2];
+    if (size == len(q[0])) { dequeReserve(q, size ? size * 2 : 4); }
+    const head = q[1] ? q[1] - 1 : len(q[0]) - 1;
+    q[0][head] = value;
+    q[1] = head;
+    q[2] = size + 1;
+    return size + 1;
+}
+
+fun dequePopFront(q) {
+    const value = dequeSet(q, 0, 0);
+    q[1] = (q[1] + 1) % len(q[0]);
+    q[2]--;
+    return value;
+}
+
+fun dequePopBack(q) {
+    const value = dequeSet(q, q[2] - 1, 0);
+    q[2]--;
+    return value;
+}
+
+fun dequeToArray(q) {
+    return _dequeCopy(q, q[2]);
+}
+
+fun dequeClear(q) {
+    for (const i in 0 ..< q[2]) { dequeSet(q, i, 0); }
+    q[1] = 0;
+    q[2] = 0;
+    return;
+}
+
+fun dequeFree(q) {
+    free(q[0]);
+    free(q);
+    return;
+}

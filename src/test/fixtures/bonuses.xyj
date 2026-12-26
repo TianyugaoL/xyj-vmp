@@ -1,0 +1,10 @@
+val PASS = 60
+fun bonus(score: Int) = if (score >= PASS) 10 else 0
+fun main() {
+    val scores = [75, 42, 91, 60]
+    var total = 0
+    for (score in scores) {
+        total += bonus(score)
+    }
+    return total
+}

@@ -1,0 +1,58 @@
+
+fun map<T, R>(items: Array<T>, transform: Fn<T,R>): Array<R> {
+    return tabulate(len(items), lambda(i: Int) => transform(items[i]));
+}
+
+fun mapIndexed<T, R>(items: Array<T>, transform: (Int, T) -> R): Array<R> {
+    return tabulate(items.size) { i -> transform(i, items[i]) }
+}
+
+fun filter<T>(items: Array<T>, predicate: (T) -> Bool): Array<T> {
+    // Keep the accepted values even when the predicate mutates its input array.
+    val accepted = tabulate(items.size) { items[it] }
+    var size = 0
+    for (item in items) {
+        if (predicate(item)) {
+            accepted[size] = item
+            size++
+        }
+    }
+    if (size == items.size) { return accepted }
+    return tabulate(size) { accepted[it] }
+}
+
+fun countWhere<T>(items: Array<T>, predicate: (T) -> Bool): Int {
+    var total = 0
+    for (item in items) {
+        if (predicate(item)) { total++ }
+    }
+    return total
+}
+
+fun sumOf<T>(items: Array<T>, selector: (T) -> Int): Int {
+    var total = 0
+    for (item in items) { total += selector(item) }
+    return total
+}
+
+fun fold<T, R>(items: Array<T>, initial: R, combine: Fn<R,T,R>): R {
+    let result = initial;
+    for (const item in items) {
+        result = combine(result, item);
+    }
+    return result;
+}
+
+fun any<T>(items: Array<T>, predicate: Fn<T,Bool>): Bool {
+    for (const item in items) {
+        if (predicate(item)) { return true; }
+    }
+    return false;
+}
+
+fun all<T>(items: Array<T>, predicate: Fn<T,Bool>): Bool {
+    for (const item in items) {
+        if (!predicate(item)) { return false; }
+    }
+    return true;
+}

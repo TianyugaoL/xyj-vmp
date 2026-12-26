@@ -1,0 +1,6 @@
+import "lib/numbers.xyj";
+
+fun main(n) {
+    writeln("奇数之和");
+    return sumOdd(n);
+}

@@ -1,0 +1,10 @@
+// 基准：循环中的短命嵌套数组，触发托管堆回收。
+fun main(n) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+        let row = [i, i + 1, i + 2];
+        let nested = [row, row];
+        sum += nested[0][2];
+    }
+    return sum;
+}

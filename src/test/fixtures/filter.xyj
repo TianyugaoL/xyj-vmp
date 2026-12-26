@@ -1,0 +1,24 @@
+// Print matching lines. Mode 0 looks anywhere, 1 matches a prefix, 2 a suffix.
+import "std:text";
+
+const ANY = 0;
+const PREFIX = ANY + 1;
+const SUFFIX = PREFIX + 1;
+
+fun main(mode) {
+    if (argc() != 1 || mode < ANY || mode > SUFFIX) { return -1; }
+    using needle = arg(0);
+    let matches = 0;
+    while (true) {
+        using line = readln();
+        if (line == 0) { break; }
+        switch (mode) {
+            case ANY: if (!contains(line, needle)) { continue; }
+            case PREFIX: if (!startsWith(line, needle)) { continue; }
+            case SUFFIX: if (!endsWith(line, needle)) { continue; }
+        }
+        writeln(line);
+        matches++;
+    }
+    return matches;
+}

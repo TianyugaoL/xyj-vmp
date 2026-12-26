@@ -1,0 +1,14 @@
+// 基准：整数 switch 与多标签分支。
+fun main(n) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+        switch (i % 5) {
+            case 0, 1: sum += 1;
+            break;
+            case 2 .. 3: sum += 2;
+            break;
+            default: sum += 3;
+        }
+    }
+    return sum;
+}

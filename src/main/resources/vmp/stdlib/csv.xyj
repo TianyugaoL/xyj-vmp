@@ -1,0 +1,145 @@
+import "std:text";
+import "std:deque";
+
+// Positive result = field count, zero = malformed, -1 = still inside a quoted field.
+// A physical line break can continue a quoted field, but cannot split a doubled quote.
+fun _csvScan(text, quoted) {
+    let fields = 1;
+    let first = !quoted;
+    let closed = false;
+    for (let i = 0; i < len(text); i++) {
+        const c = text[i];
+        if (quoted) {
+            if (c == '"') {
+                if (i + 1 < len(text) && text[i + 1] == '"') { i++; }
+                else { quoted = false; closed = true; }
+            }
+        } else if (c == ',') {
+            fields++;
+            first = true;
+            closed = false;
+        } else if (closed || c == '\n' || c == '\r') {
+            return 0;
+        } else {
+            if (c == '"') {
+                if (!first) { return 0; }
+                quoted = true;
+            }
+            first = false;
+        }
+    }
+    return quoted ? -1 : fields;
+}
+
+fun csvValid(text) {
+    return _csvScan(text, false) > 0;
+}
+
+// For a validated field, each pair of inner quotes contributes one output character.
+fun _csvField(text, start, end, quotes) {
+    if (!quotes) { return slice(text, start, end); }
+    const result = alloc(end - start - 1 - quotes / 2);
+    let offset = 0;
+    for (let i = start + 1; i < end - 1; i++) {
+        result[offset] = text[i];
+        offset++;
+        if (text[i] == '"') { i++; }
+    }
+    return result;
+}
+
+fun _csvDecode(text, fields) {
+    if (fields <= 0) { return []; }
+    const row = alloc(fields);
+    let start = 0;
+    let field = 0;
+    let quotes = 0;
+    for (let i = 0; i <= len(text); i++) {
+        if (i == len(text) || (text[i] == ',' && !(quotes & 1))) {
+            row[field] = _csvField(text, start, i, quotes);
+            field++;
+            start = i + 1;
+            quotes = 0;
+        } else if (text[i] == '"') {
+            quotes++;
+        }
+    }
+    return row;
+}
+
+// Empty input is one empty field. An invalid record yields a zero-field row.
+fun csvParse(text) {
+    return _csvDecode(text, _csvScan(text, false));
+}
+
+// Own the first line and every continuation. Join once after the final closing quote.
+fun _csvReadRest(first) {
+    using pending = dequeNew(2) with dequeFree;
+    dequePushBack(pending, first);
+    let status = -1;
+    while (status < 0) {
+        const line = readln();
+        if (!line) { break; }
+        dequePushBack(pending, line);
+        status = _csvScan(line, true);
+    }
+    using lines = dequeToArray(pending) with freeParts;
+    if (status <= 0) { return 0; }
+    return join(lines, '\n');
+}
+
+// EOF is 0. Nonzero rows, including malformed rows, belong to the caller.
+fun csvRead() {
+    const first = readln();
+    if (!first) { return 0; }
+    const fields = _csvScan(first, false);
+    if (fields >= 0) {
+        const row = _csvDecode(first, fields);
+        free(first);
+        return row;
+    }
+    using record = _csvReadRest(first);
+    if (!record) { return []; }
+    return csvParse(record);
+}
+
+fun csvColumn(header, name) {
+    for (const i, field in header) {
+        if (arrayEquals(field, name)) { return i; }
+    }
+    return -1;
+}
+
+fun csvQuote(text) {
+    let quotes = 0;
+    let wrap = false;
+    for (const c in text) {
+        if (c == '"') { quotes++; }
+        if (c == ',' || c == '\r' || c == '\n') { wrap = true; }
+    }
+    if (!quotes && !wrap) { return copy(text); }
+    assert(len(text) <= 2147483645 - quotes);
+    const result = alloc(len(text) + quotes + 2);
+    result[0] = '"';
+    let offset = 1;
+    for (const c in text) {
+        if (c == '"') { result[offset] = '"'; offset++; }
+        result[offset] = c;
+        offset++;
+    }
+    result[offset] = '"';
+    return result;
+}
+
+fun csvFormat(row) {
+    assert(len(row) > 0);
+    using fields = alloc(len(row)) with freeParts;
+    for (const i, field in row) { fields[i] = csvQuote(field); }
+    return join(fields, ',');
+}
+
+fun csvWrite(row) {
+    using record = csvFormat(row);
+    writeln(record);
+    return;
+}

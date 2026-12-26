@@ -1,0 +1,10 @@
+// 基准：文本标准库（格式化、解析与长度）加托管临时数组。
+import "std:text" as text;
+fun main(n) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+        let content = text.toText(i);
+        sum += len(content) + text.parseInt(content);
+    }
+    return sum;
+}

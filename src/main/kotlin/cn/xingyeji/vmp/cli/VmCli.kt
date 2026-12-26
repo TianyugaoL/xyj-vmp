@@ -1,0 +1,363 @@
+package cn.xingyeji.vmp.cli
+
+import cn.xingyeji.vmp.debug.VmDebugger
+import cn.xingyeji.vmp.protect.ArtifactFormat
+import cn.xingyeji.vmp.report.*
+import cn.xingyeji.vmp.vm.assembly.VmAssembler
+import cn.xingyeji.vmp.vm.assembly.VmDisassembler
+import cn.xingyeji.vmp.vm.compiler.VmCompiler
+import cn.xingyeji.vmp.vm.source.isXyjPath
+import cn.xingyeji.vmp.vm.source.VmsLibrary
+import cn.xingyeji.vmp.vm.source.VmsPackages
+import cn.xingyeji.vmp.vm.model.VmAssembly
+import cn.xingyeji.vmp.vm.model.VmProgram
+import cn.xingyeji.vmp.vm.runtime.VmSession
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption.CREATE_NEW
+
+internal class VmCli(
+    private val input: () -> String?,
+    private val output: (String) -> Unit,
+    private val diagnostics: (String) -> Unit
+) {
+    constructor(input: () -> String?, output: (String) -> Unit) :
+        this(input, output, { System.err.println(it) })
+
+    private val usage = """
+        vmp pkg init | add NAME PATH.xyj | remove NAME | list | check
+        vmp fmt [--check|--write] <file.xyj|->   Format XYJ (stdout by default)
+        vmp lsp                             Language server over stdio (Python 3)
+        vmp --version | -V               Show the build version
+        vmp stdlib [MODULE]                List bundled modules or show their functions
+        vmp stdlib --defaults             List functions available without imports
+        vmp stdlib --find NAME             Search function names across bundled modules
+        vmp assemble <source.vmasm|-> <output.vmp>
+        vmp compile [-O0|-O1] <source.xyj|-> <output.vmp>
+        vmp check [-O0|-O1] <file|-> ...   Validate without running (- reads XYJ)
+        vmp verify [-O0|-O1] <file|->      Verify operand stack heights (- reads assembly)
+        vmp inspect <file.vmp>             Show encoded sizes and opcode counts without running
+        vmp protect <input> <output> 'pkg.Class#method(II)I' ...   Virtualize static methods and lambda bodies in a JAR or DEX
+        vmp protect list <input> [pkg.Class]   Show compatible methods and reasons for skipping others
+        vmp protect --help                Show all DEX/JAR protection commands
+        vmp disassemble [-O0|-O1] [--xyj] [--bytes] <file|->
+        --bytes        Show file offsets, encoded bytes, logical PCs and branch labels
+        vmp test [options] <file.xyj|dir|-> ...   Run test_* functions (directories searched recursively)
+        vmp run [options] <file|-> [integers...] [-- text arguments...]
+        vmp debug [options] <file> [integers...] [-- text arguments...]
+        VM files: .xyj, .vmasm or .vmp. Check also accepts .dex and .jar.
+        Use - for assembly text from stdin (XYJ source for compile/check).
+        Default: unlimited steps, on-demand stack and frames, JVM-sized heap.
+        --sandbox      Apply VM resource limits only (no process isolation).
+        Optional overrides before file (sandbox defaults in parentheses):
+        --max-steps N (${VmOptions.SANDBOX_STEPS}), --stack-size N (${VmOptions.SANDBOX_STACK}),
+        --max-depth N (${VmOptions.SANDBOX_DEPTH}), --heap-size N (${VmOptions.SANDBOX_HEAP})
+        --input FILE   Read program data from a UTF-8 file instead of stdin
+        --output FILE  Write program output to a new UTF-8 file (result and debugger stay on stdout)
+        --quiet        Hide the final return value (run only)
+        --verify       Require stack verification before opening program I/O (run only)
+        --stats        Write execution counters to stderr
+        --trace        Include a call stack on failure (run/debug)
+        --diagnostics=jsonl  Emit structured JSONL error diagnostics to stderr
+        --coverage     Report source lines hit and missed (run/test, defaults to -O0 for XYJ)
+        --check-heap   Fail if arrays remain after return (run/test)
+        test options:  --list, --filter TEXT or --exact NAME, --exclude TEXT, --fail-fast, --verbose
+        --min-coverage N  Require at least N percent of lines in each file (test, implies --coverage)
+        debug --test NAME <file.xyj>  Start at the named test instead of main
+        --xyj          Read XYJ source from stdin with run - or disassemble -
+        -- TEXT...     After the file and integers, pass strings to argc() and arg(i)
+        -O0 / -O1      Disable / enable XYJ optimizations (debug defaults to -O0, others to -O1)
+    """.trimIndent()
+
+    private class Invocation(args: List<String>) {
+        val arguments = when {
+            args.firstOrNull() == "--diagnostics=jsonl" -> args.drop(1)
+            args.take(2) == listOf("--diagnostics", "jsonl") -> args.drop(2)
+            else -> args
+        }
+        val command = arguments.firstOrNull()
+        private val flags = arguments.takeWhile { it != "--" }
+        val jsonl = arguments.size != args.size || "--diagnostics=jsonl" in flags ||
+            flags.windowed(2).any { it[0] == "--diagnostics" && it[1] == "jsonl" }
+    }
+
+    fun executeForProcess(args: List<String>): Int {
+        val invocation = Invocation(args)
+        return try {
+            execute(invocation)
+            0
+        } catch (e: Exception) {
+            diagnostics(if (invocation.jsonl) VmDiagnostics.formatError(e, invocation.command) else "vmp: ${e.message}")
+            1
+        }
+    }
+
+    fun execute(args: List<String>) = execute(Invocation(args))
+
+    private fun execute(invocation: Invocation) {
+        val cleanedArgs = invocation.arguments
+        val level = cleanedArgs.getOrNull(1)?.takeIf { it == "-O0" || it == "-O1" }
+        val first = if (level == null) 1 else 2
+        val command = invocation.command ?: throw IllegalArgumentException(usage)
+        val diag: (String) -> Unit = if (invocation.jsonl) {
+            { message -> diagnostics(VmDiagnostics.formatError(IllegalArgumentException(message), command)) }
+        } else diagnostics
+        when (command) {
+            "help", "--help", "-h" -> return output(usage)
+            "--version", "-V" -> {
+                require(cleanedArgs.size == 1) { usage }
+                val version = checkNotNull(javaClass.getResourceAsStream("/vmp/version.txt"))
+                    .bufferedReader().use { it.readText().trim() }
+                output("vmp $version")
+            }
+            "pkg" -> VmsPackages(File(".").toPath().toRealPath()).command(cleanedArgs.drop(1), output)
+            "check-buffer" -> {
+                require(cleanedArgs.size == 2 || cleanedArgs.size in 3..4 && cleanedArgs[2] == "--imports") { usage }
+                val file = File(cleanedArgs[1]).absoluteFile
+                val root = cleanedArgs.getOrNull(3)?.let(::File) ?: file.parentFile
+                val source = generateSequence(input).joinToString("\n")
+                if (cleanedArgs.size == 2) VmCompiler(false).checkBuffer(file, source)
+                else VmCompiler(false).checkBuffer(file, source, root) { visible, declaration ->
+                    val path = root.resolve(checkNotNull(declaration.file)).toPath().toUri().toASCIIString()
+                    output(listOf(visible, path, declaration.line, declaration.column, declaration.text).joinToString("\t"))
+                }
+            }
+            "stdlib" -> {
+                if (cleanedArgs.getOrNull(1) == "--defaults") {
+                    require(cleanedArgs.size == 2) { usage }
+                    (VmsLibrary.providers.keys + VmsLibrary.defaultBuiltins).sorted().forEach(output)
+                    return
+                }
+                if (cleanedArgs.getOrNull(1) == "--find") {
+                    require(cleanedArgs.size == 3 && cleanedArgs[2].isNotBlank()) { usage }
+                    var found = false
+                    for (module in VmsLibrary.modules) {
+                        for (signature in VmsLibrary.signatures(module)) {
+                            val function = signature.removePrefix("fun ").substringBefore('(')
+                            if (function.contains(cleanedArgs[2], ignoreCase = true)) {
+                                output("$module $signature")
+                                found = true
+                            }
+                        }
+                    }
+                    require(found) { "No library function matching '${cleanedArgs[2]}'" }
+                    return
+                }
+                require(cleanedArgs.size <= 2) { usage }
+                val name = cleanedArgs.getOrNull(1)
+                if (name == null) VmsLibrary.modules.forEach { output("import \"$it\";") }
+                else VmsLibrary.signatures("std:" + name.removePrefix("std:")).forEach(output)
+            }
+            "assemble", "compile" -> {
+                val extension = if (command == "compile") "xyj" else "vmasm"
+                val flags = if (command == "compile") " [-O0|-O1]" else ""
+                val syntax = "vmp $command$flags <source.$extension|-> <output.vmp>"
+                require(command == "compile" || level == null) { "Optimization levels apply only to .xyj source" }
+                require(cleanedArgs.size == first + 2) { "Expected an input and an output file. Usage: $syntax" }
+                val source = cleanedArgs[first]
+                val validSource = if (command == "compile") isXyjPath(source) else File(source).extension.equals(extension, true)
+                require(source == "-" || validSource) {
+                    val hint = if (command == "compile" && File(source).extension.equals("vmasm", true)) {
+                        " Use 'vmp assemble' for .vmasm files."
+                    } else ""
+                    "Expected a .$extension input or -, got '$source'.$hint"
+                }
+                val target = File(cleanedArgs[first + 1])
+                require(target.extension.equals("vmp", true)) { "Expected a .vmp output file, got '$target'" }
+                val targetPath = target.toPath().toAbsolutePath()
+                require(!Files.exists(targetPath)) { "Output already exists: $target" }
+                val bytes = load(source, extension, level).program.toByteArray()
+                val temp = Files.createTempFile(targetPath.parent, ".vmp-", ".tmp")
+                try {
+                    Files.write(temp, bytes)
+                    Files.move(temp, targetPath)
+                } finally {
+                    Files.deleteIfExists(temp)
+                }
+                output("Created $target")
+            }
+            "check" -> checkFiles(cleanedArgs.drop(first), level, diag = diag)
+            "verify" -> {
+                require(cleanedArgs.size == first + 1) { "Usage: vmp verify [-O0|-O1] <file|->" }
+                val path = cleanedArgs[first]
+                output(load(path, level = level).verifyStackReport(path))
+            }
+            "inspect" -> {
+                require(cleanedArgs.size == 2 && File(cleanedArgs[1]).extension.equals("vmp", true)) { "Usage: vmp inspect <file.vmp>" }
+                VmProgram.inspect(VmProgram.readFile(File(cleanedArgs[1]))).report(output)
+            }
+            "protect" -> {
+                if (cleanedArgs.getOrNull(1) == "check") checkFiles(cleanedArgs.drop(2), artifactsOnly = true, diag = diag)
+                else VmProtection(input, output).run(cleanedArgs.drop(1))
+            }
+            "disassemble" -> disassemble(cleanedArgs)
+            "test" -> VmTestRunner(input, output, diag).run(VmOptions(command, cleanedArgs.drop(1)))
+            "run", "debug" -> run(VmOptions(command, cleanedArgs.drop(1)), command == "debug")
+            else -> throw IllegalArgumentException(usage)
+        }
+    }
+
+    private fun disassemble(args: List<String>) {
+        val syntax = "Usage: vmp disassemble [-O0|-O1] [--xyj] [--bytes] <file|->"
+        require(args.size >= 2) { syntax }
+        val options = args.subList(1, args.lastIndex)
+        val path = args.last()
+        val vms = "--xyj" in options
+        val bytes = "--bytes" in options
+        val levels = options.filterNot { it == "--xyj" || it == "--bytes" }
+        require(options.distinct().size == options.size && !path.startsWith("--")) { syntax }
+        require(levels.isEmpty() || levels.singleOrNull() in setOf("-O0", "-O1")) { syntax }
+        require(!vms || path == "-") { "--xyj requires - as input" }
+        val file = File(path)
+        val printer = VmDisassembler()
+        if (bytes && file.extension.equals("vmp", true)) {
+            require(levels.isEmpty()) { "Optimization levels apply only to .xyj source" }
+            output(printer.disassembleBytes(VmProgram.readFile(file)))
+            return
+        }
+        val assembly = load(path, if (vms) "xyj" else "vmasm", levels.singleOrNull())
+        if (bytes) {
+            val functions = assembly.program.functions
+            val labels = assembly.labels + functions.associate { it.name to it.entryPc }
+            val signatures = functions.associate { it.name to it.format() }
+            output(printer.disassembleBytes(assembly.program.toByteArray(), labels, signatures))
+        } else {
+            output(printer.disassemble(assembly.program))
+        }
+    }
+
+    private fun checkFiles(
+        paths: List<String>, level: String? = null, artifactsOnly: Boolean = false, diag: (String) -> Unit = diagnostics
+    ) {
+        require(paths.isNotEmpty() && paths.count { it == "-" } <= 1) {
+            if (artifactsOnly) VmProtection.usage else usage
+        }
+        var failures = 0
+        for (path in paths) {
+            val file = File(path)
+            val detail = try {
+                if (artifactsOnly || file.extension.lowercase() in setOf("dex", "jar")) {
+                    require(level == null) { "Optimization levels apply only to .xyj source" }
+                    ArtifactFormat.check(file)
+                } else {
+                    "instructions=${load(path, "xyj", level).program.size / 2}"
+                }
+            } catch (e: Exception) {
+                if (e !is IllegalArgumentException && e !is java.io.IOException) throw e
+                diag("$path: ${e.message}")
+                failures++
+                continue
+            }
+            output("OK $path $detail")
+        }
+        require(failures == 0) { "$failures of ${paths.size} checks failed" }
+    }
+
+    private fun load(
+        path: String, stdinType: String = "vmasm", level: String? = null, debug: Boolean = false, sandbox: Boolean = false
+    ): VmAssembly {
+        val file = File(path)
+        fun source() = if (path == "-") generateSequence(input).joinToString("\n") else file.readText()
+        val type = when {
+            path == "-" -> stdinType
+            isXyjPath(file.name) -> "xyj"
+            else -> file.extension.lowercase()
+        }
+        require(level == null || type == "xyj") { "Optimization levels apply only to .xyj source" }
+        return when (type) {
+            "xyj" -> {
+                val compiler = VmCompiler(optimize = if (level == null) !debug else level == "-O1")
+                if (path == "-") compiler.compileWithSource(source()) else compiler.compileWithSource(file, debug)
+            }
+            "vmasm" -> {
+                val text = source()
+                val assembly = VmAssembler().assembleWithSource(text)
+                if (debug) assembly.copy(sources = mapOf(null to text)) else assembly
+            }
+            "vmp" -> {
+                val bytes = if (sandbox) {
+                    VmProgram.readFile(file, VmOptions.SANDBOX_FILE_BYTES, VmOptions.SANDBOX_DECODED_WORDS)
+                } else {
+                    VmProgram.readFile(file)
+                }
+                VmAssembly(VmProgram.fromByteArray(bytes), emptyMap(), emptyList())
+            }
+            else -> throw IllegalArgumentException("Expected .xyj, .vmasm or .vmp input")
+        }
+    }
+
+    private fun run(options: VmOptions, interactive: Boolean) {
+        val path = requireNotNull(options.positional.firstOrNull()) { usage }
+        require(!interactive || path != "-") { "debug needs a file because stdin is used for commands" }
+        require("--xyj" !in options || path == "-") { "--xyj requires - as input" }
+        val arguments = options.positional.drop(1)
+        val separator = arguments.indexOf("--")
+        val text = if (separator < 0) emptyList() else arguments.drop(separator + 1)
+        val params = arguments.takeWhile { it != "--" }.map {
+            requireNotNull(it.toIntOrNull()) { "Invalid integer argument '$it'" }
+        }.toIntArray()
+        val machine = options.machine()
+        val vms = "--xyj" in options || isXyjPath(path)
+        val level = options.level ?: if (vms && "--coverage" in options) "-O0" else null
+        val testName = options["--test"]
+        val suite = testName?.let {
+            require(vms && arguments.isEmpty()) { "debug --test needs a .xyj file without arguments" }
+            VmCompiler(optimize = level == "-O1").compileTests(File(path), debug = true).also {
+                require(testName in it.names) { "Unknown test '$testName'" }
+            }
+        }
+        val assembly = suite?.code ?: load(path, if (vms) "xyj" else "vmasm", level, interactive, options.sandbox)
+        require("--coverage" !in options || assembly.sourceLines.isNotEmpty()) { "--coverage requires source lines" }
+        if ("--verify" in options) assembly.verifyStack(path)
+        options["--input"]?.let { File(it).bufferedReader(Charsets.UTF_8) }.use { data ->
+            val read = {
+                when {
+                    data != null -> data.readLine()
+                    interactive || path == "-" -> null
+                    else -> input()
+                }
+            }
+            options["--output"]?.let {
+                val target = File(it)
+                require(!target.exists()) { "Output already exists: $target" }
+                Files.newBufferedWriter(target.toPath(), Charsets.UTF_8, CREATE_NEW)
+            }.use { writer ->
+                val write: (String) -> Unit = { line ->
+                    if (writer == null) output(line) else {
+                        writer.write(line)
+                        writer.write("\n")
+                        if (interactive) writer.flush()
+                    }
+                }
+                val environment = options.environment(text, read, write)
+                val session = suite?.session(checkNotNull(testName), machine, environment)
+                    ?: machine.debug(assembly.program, params, environment)
+                executeSession(session, assembly, path, interactive, options)
+            }
+        }
+    }
+
+    private fun executeSession(
+        session: VmSession, assembly: VmAssembly, path: String, interactive: Boolean, options: VmOptions
+    ) {
+        val coverage = if ("--coverage" in options) VmCoverage(assembly, path) else null
+        if (interactive || "--check-heap" in options) session.trackAllocations()
+        val start = System.nanoTime()
+        try {
+            if (interactive) VmDebugger(input, output).debug(session, assembly)
+            else {
+                val value = coverage?.finish(session) ?: session.finish()
+                if ("--check-heap" in options) session.checkHeap(assembly)
+                if ("--quiet" !in options) output(value.toString())
+            }
+        } catch (e: Exception) {
+            throw IllegalStateException(assembly.failure(session, path, e, "--trace" in options), e)
+        } finally {
+            if ("--stats" in options) {
+                val timing = if (interactive) "" else " elapsedNs=${System.nanoTime() - start}"
+                diagnostics(session.stats().format() + timing)
+            }
+            coverage?.report(diagnostics)
+        }
+    }
+}

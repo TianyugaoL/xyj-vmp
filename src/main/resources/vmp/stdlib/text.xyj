@@ -1,0 +1,201 @@
+import "std:array";
+
+// Indices are Unicode code point offsets. No normalization is performed.
+fun startsWith(text, prefix) {
+    if (len(prefix) > len(text)) { return false; }
+    for (let i = 0; i < len(prefix); i++) {
+        if (text[i] != prefix[i]) { return false; }
+    }
+    return true;
+}
+
+fun endsWith(text, suffix) {
+    let start = len(text) - len(suffix);
+    if (start < 0) { return false; }
+    for (let i = 0; i < len(suffix); i++) {
+        if (text[start + i] != suffix[i]) { return false; }
+    }
+    return true;
+}
+
+fun find(text, part) {
+    return findFrom(text, part, 0);
+}
+
+fun findFrom(text, part, start) {
+    assert(start >= 0 && start <= len(text));
+    let last = len(text) - len(part);
+    for (let i = start; i <= last; i++) {
+        let j = 0;
+        while (j < len(part) && text[i + j] == part[j]) { j++; }
+        if (j == len(part)) { return i; }
+    }
+    return -1;
+}
+
+fun contains(text, part) {
+    return find(text, part) >= 0;
+}
+
+// Non-overlapping matches, scanning from left to right.
+fun countMatches(text, part) {
+    assert(len(part) > 0);
+    let total = 0;
+    let at = find(text, part);
+    while (at >= 0) {
+        total++;
+        at = findFrom(text, part, at + len(part));
+    }
+    return total;
+}
+
+// Allocate the exact result size. Never search inside the replacement.
+fun replaceAll(text, part, replacement) {
+    const matches = countMatches(text, part);
+    if (!matches) { return copy(text); }
+    const growth = len(replacement) - len(part);
+    assert(growth <= (2147483647 - len(text)) / matches);
+    const result = alloc(len(text) + matches * growth);
+    let start = 0;
+    let offset = 0;
+    while (true) {
+        const at = findFrom(text, part, start);
+        if (at < 0) { break; }
+        copyInto(result, offset, text, start, at);
+        offset += at - start;
+        copyInto(result, offset, replacement, 0, len(replacement));
+        offset += len(replacement);
+        start = at + len(part);
+    }
+    return copyInto(result, offset, text, start, len(text));
+}
+
+fun repeatText(text, times) {
+    assert(times >= 0);
+    if (!times || !len(text)) { return []; }
+    assert(times <= 2147483647 / len(text));
+    const result = alloc(len(text) * times);
+    for (const i in 0 ..< times) {
+        copyInto(result, i * len(text), text, 0, len(text));
+    }
+    return result;
+}
+
+fun compareText(left, right) {
+    for (const i, c in left) {
+        if (i >= len(right) || c > right[i]) { return 1; }
+        if (c < right[i]) { return -1; }
+    }
+    return len(left) == len(right) ? 0 : -1;
+}
+
+fun trim(text): String {
+    let start = 0;
+    let end = len(text);
+    while (start < end) {
+        const c = text[start];
+        if (c != ' ' && (c < 9 || c > 13)) { break; }
+        start++;
+    }
+    while (end > start) {
+        const c = text[end - 1];
+        if (c != ' ' && (c < 9 || c > 13)) { break; }
+        end--;
+    }
+    return slice(text, start, end);
+}
+
+fun upperAscii(text): String {
+    const result = copy(text);
+    for (let i = 0; i < len(result); i++) {
+        if (result[i] >= 'a' && result[i] <= 'z') { result[i] -= 32; }
+    }
+    return result;
+}
+
+fun lowerAscii(text): String {
+    const result = copy(text);
+    for (let i = 0; i < len(result); i++) {
+        if (result[i] >= 'A' && result[i] <= 'Z') { result[i] += 32; }
+    }
+    return result;
+}
+
+// A sign is optional. Reject non-digits and out-of-range values before arithmetic wraps.
+fun isInt(text) {
+    if (len(text) == 0) { return false; }
+    const negative = text[0] == '-';
+    let i = negative || text[0] == '+' ? 1 : 0;
+    if (i == len(text)) { return false; }
+    let value = 0;
+    for (; i < len(text); i++) {
+        let digit = text[i] - '0';
+        if (digit < 0 || digit > 9) { return false; }
+        if (value < -214748364 || (value == -214748364 && digit > 7 + negative)) { return false; }
+        value = value * 10 - digit;
+    }
+    return true;
+}
+
+fun parseInt(text) {
+    assert(isInt(text));
+    const negative = text[0] == '-';
+    let i = negative || text[0] == '+' ? 1 : 0;
+    let value = 0;
+    for (; i < len(text); i++) { value = value * 10 - (text[i] - '0'); }
+    return negative ? value : -value;
+}
+
+fun toText(value) {
+    const negative = value < 0;
+    if (value > 0) { value = -value; }
+    let size = 1 + negative;
+    for (let n = value; n <= -10; n /= 10) { size++; }
+    const result = alloc(size);
+    if (negative) { result[0] = '-'; }
+    do {
+        size--;
+        result[size] = '0' - value % 10;
+        value /= 10;
+    } while (value != 0);
+    return result;
+}
+
+// Every field is a separate array. Empty fields at either end are preserved.
+fun split(text, separator) {
+    const parts = alloc(1 + count(text, separator));
+    let start = 0;
+    let field = 0;
+    for (let i = 0; i <= len(text); i++) {
+        if (i == len(text) || text[i] == separator) {
+            parts[field] = slice(text, start, i);
+            field++;
+            start = i + 1;
+        }
+    }
+    return parts;
+}
+
+fun join(parts, separator) {
+    let size = len(parts) == 0 ? 0 : len(parts) - 1;
+    for (const part in parts) { size += len(part); }
+    let result = alloc(size);
+    let offset = 0;
+    for (let i = 0; i < len(parts); i++) {
+        if (i > 0) {
+            result[offset] = separator;
+            offset++;
+        }
+        for (const c in parts[i]) {
+            result[offset] = c;
+            offset++;
+        }
+    }
+    return result;
+}
+
+fun freeParts(parts) {
+    for (const part in parts) { free(part); }
+    free(parts);
+    return;
+}

@@ -1,0 +1,25 @@
+fun main() {
+    if (argc() == 0) { return 0 }
+    using stack = alloc(argc())
+    var top = 0
+    for (i in 0 until argc()) {
+        using token = arg(i)
+        if (isInt(token)) {
+            stack[top] = parseInt(token)
+            top++
+        } else {
+            assert(top >= 2)
+            top--
+            val a = stack[top - 1]
+            val b = stack[top]
+            stack[top - 1] = when {
+                token == "+" -> a + b
+                token == "-" -> a - b
+                token == "*" -> a * b
+                else -> a / b
+            }
+        }
+    }
+    assertEq(1, top)
+    return stack[0]
+}

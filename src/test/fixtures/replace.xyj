@@ -1,0 +1,22 @@
+// Pass the search string and replacement after --. An empty replacement deletes matches.
+import "std:text";
+
+fun main() {
+    if (argc() != 2) { return -1; }
+    using part = arg(0);
+    using replacement = arg(1);
+    if (len(part) == 0) { return -1; }
+    let changed = 0;
+    while (true) {
+        using line = readln();
+        if (line == 0) { break; }
+        if (!contains(line, part)) {
+            writeln(line);
+            continue;
+        }
+        using result = replaceAll(line, part, replacement);
+        writeln(result);
+        changed++;
+    }
+    return changed;
+}

@@ -1,0 +1,27 @@
+struct Totals { income: Long, expense: Long, count: Int }
+struct Ledger { byName: Array, order: Array, total: Totals }
+
+private fun emptyTotals() = Totals(0L, 0L, 0)
+
+fun create() = Ledger(textMapNew(), dequeNew(4), emptyTotals())
+
+private fun applyAmount(bucket: Totals, cents: Int) {
+    if (cents < 0) {
+        bucket.expense = bucket.expense - Long(cents)
+    }
+    else {
+        bucket.income = bucket.income + Long(cents)
+    }
+    bucket.count = bucket.count + 1
+}
+
+fun lookup(ledger: Ledger, category: String): Totals = mapGet(ledger.byName, category, 0)
+
+fun record(ledger: Ledger, category: String, cents: Int) {
+    if (!mapHas(ledger.byName, category)) {
+        mapPut(ledger.byName, category, emptyTotals())
+        dequePushBack(ledger.order, category)
+    }
+    applyAmount(lookup(ledger, category), cents)
+    applyAmount(ledger.total, cents)
+}

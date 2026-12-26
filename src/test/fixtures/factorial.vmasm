@@ -1,0 +1,12 @@
+# Factorial of argument 0 (0..12)
+PUSH 1
+loop: LOAD 0
+      JZ done
+      LOAD 0
+      MUL
+      LOAD 0
+      PUSH 1
+      SUB
+      STORE 0
+      JMP loop
+done: RET

@@ -1,0 +1,147 @@
+import "std:text";
+
+// [table, live entries, text keys, occupied slots including deleted entries]
+// Each slot is [state, key, value]. A separate state keeps every Int usable as a key.
+fun mapNew() {
+    return [alloc(12), 0, false, 0];
+}
+
+fun textMapNew() {
+    return [alloc(12), 0, true, 0];
+}
+
+fun mapSize(m) {
+    return m[1];
+}
+
+// Linear probing. A deleted slot is reusable only after ruling out a later matching key.
+fun _mapSlot(table, textKeys, key) {
+    let hash = key;
+    if (textKeys) {
+        hash = 0;
+        for (const c in key) { hash = hash * 31 + c; }
+    }
+    const mask = len(table) / 3 - 1;
+    let at = ((hash ^ (hash >>> 16)) & mask) * 3;
+    let deleted = -1;
+    while (table[at]) {
+        if (table[at] == 1) {
+            const stored = table[at + 1];
+            if (stored == key || (textKeys && arrayEquals(stored, key))) { return at; }
+        } else if (deleted < 0) {
+            deleted = at;
+        }
+        at += 3;
+        if (at == len(table)) { at = 0; }
+    }
+    return deleted >= 0 ? deleted : at;
+}
+
+fun mapHas(m, key) {
+    const table = m[0];
+    return table[_mapSlot(table, m[2], key)] == 1;
+}
+
+fun mapGet(m, key, fallback) {
+    const table = m[0];
+    const at = _mapSlot(table, m[2], key);
+    return table[at] == 1 ? table[at + 2] : fallback;
+}
+
+// Grow when at least half the slots are live. Otherwise just discard deleted slots.
+// Existing text keys move with the entries, without another allocation per key.
+fun _mapRebuild(m) {
+    const old = m[0];
+    const grow = m[1] >= len(old) / 6;
+    assert(!grow || len(old) <= 0x3FFF_FFFF);
+    const next = alloc(grow ? len(old) * 2 : len(old));
+    for (let i = 0; i < len(old); i += 3) {
+        if (old[i] != 1) { continue; }
+        const key = old[i + 1];
+        const at = _mapSlot(next, m[2], key);
+        next[at] = 1;
+        next[at + 1] = key;
+        next[at + 2] = old[i + 2];
+    }
+    m[0] = next;
+    m[3] = m[1];
+    free(old);
+    return;
+}
+
+fun _mapWrite(m, key, value, add) {
+    let table = m[0];
+    let at = _mapSlot(table, m[2], key);
+    if (table[at] == 1) {
+        if (add) { value += table[at + 2]; }
+        table[at + 2] = value;
+        return value;
+    }
+    // At most three quarters occupied, so unsuccessful probes always reach an empty slot.
+    if (!table[at] && m[3] >= len(table) / 4) {
+        _mapRebuild(m);
+        table = m[0];
+        at = _mapSlot(table, m[2], key);
+    }
+    const stored = m[2] ? copy(key) : key;
+    if (!table[at]) { m[3]++; }
+    table[at] = 1;
+    table[at + 1] = stored;
+    table[at + 2] = value;
+    m[1]++;
+    return value;
+}
+
+fun mapPut(m, key, value) {
+    return _mapWrite(m, key, value, false);
+}
+
+fun mapAdd(m, key, delta) {
+    return _mapWrite(m, key, delta, true);
+}
+
+fun mapRemove(m, key) {
+    const table = m[0];
+    const at = _mapSlot(table, m[2], key);
+    if (table[at] != 1) { return false; }
+    if (m[2]) { free(table[at + 1]); }
+    table[at + 1] = 0;
+    table[at + 2] = 0;
+    table[at] = -1;
+    m[1]--;
+    return true;
+}
+
+// The snapshot owns its text keys. It stays valid after mutation or destruction of the map.
+fun mapKeys(m) {
+    const keys = alloc(m[1]);
+    const table = m[0];
+    let count = 0;
+    for (let i = 0; i < len(table); i += 3) {
+        if (table[i] != 1) { continue; }
+        const key = table[i + 1];
+        keys[count] = m[2] ? copy(key) : key;
+        count++;
+    }
+    return keys;
+}
+
+fun mapClear(m) {
+    const table = m[0];
+    for (let i = 0; i < len(table); i += 3) {
+        if (m[2] && table[i] == 1) { free(table[i + 1]); }
+        table[i] = 0;
+        table[i + 1] = 0;
+        table[i + 2] = 0;
+    }
+    m[1] = 0;
+    m[3] = 0;
+    return;
+}
+
+fun mapFree(m) {
+    if (m[2]) { mapClear(m); }
+    free(m[0]);
+    free(m);
+    return;
+}

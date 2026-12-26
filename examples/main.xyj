@@ -1,0 +1,85 @@
+// Run with vmp run --verify examples/main.xyj
+// Test with vmp test examples/main.xyj
+val PASS = 60
+
+enum Grade { Excellent, Passed, Retry }
+struct Student { name: String, score: Int }
+
+fun grade(score: Int) = when (score) {
+    in 90..100 -> Grade.Excellent
+    in PASS until 90 -> Grade.Passed
+    else -> Grade.Retry
+}
+
+fun label(grade: Grade) = when (grade) {
+    Grade.Excellent -> "A"
+    Grade.Passed -> "B"
+    else -> "C"
+}
+
+fun adjust(score: Int, bonus: Int = 2) = clamp(score + bonus, 0, 100)
+fun <T> first(items: Array<T>): T = items[0]
+fun factorial(n: Int): Int = if (n <= 1) 1 else n * factorial(n - 1)
+
+fun main() {
+    val students = arrayOf(Student("Ada", 93), Student("Lin", 58), Student("Kai", 44))
+    val scores = students.map { adjust(it.score) }
+    val passed = scores.count { it >= PASS }
+    println("Results")
+    for ((i, student) in students) {
+        val score = scores[i]
+        println("${student.name}: $score (${label(grade(score))})")
+    }
+    println("Passed: $passed/${students.size}")
+    return passed
+}
+
+fun test_grades() {
+    assertEq(Grade.Excellent, grade(90))
+    assertEq(Grade.Passed, grade(PASS))
+    assertEq(Grade.Retry, grade(59))
+    assertEq(100, adjust(99))
+    assertEq(55, adjust(50, 5))
+}
+
+fun test_loops() {
+    val data = arrayOf(2, 4, 6)
+    assert(4 in data && 5 !in data)
+    assert(0 in data.indices && data.size !in data.indices)
+    assert(5 in 6 downTo 1 && 6 !in 0 until 6)
+    var total = 0
+    for (i in data.indices) { total += data[i] }
+    for (i in 0 until 3) { total += i }
+    for (i in 5 downTo 1 step 2) { total -= i }
+    assertEq(6, total)
+    assertEq(2, first(data))
+    assertEq(120, factorial(5))
+}
+
+fun test_closures() {
+    val offset = 10
+    val add: (Int) -> Int = { it + offset }
+    val values = tabulate(3) { add(it) }
+    assertEq(33, values.sum())
+    assert(values.any { it == 11 })
+    assert(values.all { it >= offset })
+    assertEq(6, values.map { it - offset }.map { it * 2 }.sum())
+    val selected = values.filter { it > offset }
+    assert(selected.isNotEmpty())
+    assertEq(2, selected.count())
+    assertEq(23, selected.fold(0) { total, n -> total + n })
+    assertEq(3, selected.sumOf { it - offset })
+    assertArrayEq(arrayOf(11, 13), selected.mapIndexed { i, n -> n + i })
+    assert(values.filter { it < offset }.isEmpty())
+}
+
+fun test_text_and_numbers() {
+    val text = "A🌍"
+    assert('🌍' in text && 'Z' !in text)
+    assertEq(2, text.length)
+    assertEq(2, text.count())
+    assert("".isEmpty() && text.isNotEmpty())
+    assertEq("A🌍: 2", "$text: ${text.length}")
+    assertEq(4000000002L, 4000000000L + Long(text.length))
+    assertEq(2.5, Float(5) / 2.0)
+}

@@ -1,0 +1,17 @@
+// 基准：文本键/整数键集合之外的基础集合操作（整数映射与双端队列）。
+import "std:map" as mp;
+import "std:deque" as dq;
+fun main(n) {
+    let map = mp.mapNew();
+    let queue = dq.dequeNew(4);
+    for (let i = 0; i < n; i++) {
+        mp.mapPut(map, i, i * 2);
+        dq.dequePushBack(queue, i);
+    }
+    let sum = 0;
+    while (dq.dequeSize(queue) > 0) {
+        sum += dq.dequePopBack(queue);
+    }
+    sum += mp.mapGet(map, n - 1, 0);
+    return sum;
+}

@@ -1,0 +1,12 @@
+// 基准：一次大数组分配、写入与读取。
+fun main(n) {
+    let values = alloc(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+        values[i] = i;
+    }
+    for (let i = 0; i < n; i++) {
+        sum += values[i];
+    }
+    return sum;
+}

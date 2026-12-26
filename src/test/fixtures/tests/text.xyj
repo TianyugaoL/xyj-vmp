@@ -1,0 +1,31 @@
+// A test-only file. Run with vmp test --check-heap src/test/fixtures/tests/text.xyj.
+import "std:text";
+
+fun test_replace_unicode() {
+    using text = "a🌍🌍";
+    using part = "🌍";
+    using replacement = "中";
+    using expected = "a中中";
+    using actual = replaceAll(text, part, replacement);
+    assertNe(text, actual);
+    assertArrayEq(expected, actual);
+    return;
+}
+
+fun test_empty_fields() {
+    using text = ",a,,";
+    const parts = split(text, ',');
+    assertEq(4, len(parts));
+    using restored = join(parts, ',');
+    freeParts(parts);
+    assertArrayEq(text, restored);
+    return;
+}
+
+fun test_decimal_limits() {
+    using small = toText(-2147483648);
+    using large = "2147483648";
+    assertEq(-2147483648, parseInt(small));
+    assertEq(false, isInt(large));
+    return;
+}

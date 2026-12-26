@@ -1,0 +1,22 @@
+// Count words separated by ASCII whitespace and print the count for each line.
+fun main() {
+    let total = 0;
+    while (true) {
+        using line = readln();
+        if (line == 0) { break; }
+        let words = 0;
+        for (const i, c in line) {
+            if (!space(c) && (i == 0 || space(line[i - 1]))) { words++; }
+        }
+        print(words);
+        total += words;
+    }
+    return total;
+}
+
+fun space(c) {
+    switch (c) {
+        case ' ', '\t', '\r', '\n', 11, 12: return true;
+        default: return false;
+    }
+}

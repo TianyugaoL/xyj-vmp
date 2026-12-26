@@ -1,0 +1,12 @@
+fun main() {
+    using seen = textMapNew() with mapFree
+    while (true) {
+        using line = readln()
+        if (line == 0) { break }
+        if (!mapHas(seen, line)) {
+            mapPut(seen, line, 1)
+            println(line)
+        }
+    }
+    return mapSize(seen)
+}

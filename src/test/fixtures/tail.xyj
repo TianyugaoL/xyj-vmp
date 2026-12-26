@@ -1,0 +1,15 @@
+fun main(n: Int) {
+    using lines = dequeNew(n) with dequeFree
+    while (true) {
+        val line = readln()
+        if (line == 0) { break }
+        dequePushBack(lines, line)
+        if (dequeSize(lines) > n) { free(dequePopFront(lines)) }
+    }
+    val count = dequeSize(lines)
+    while (dequeSize(lines) > 0) {
+        using line = dequePopFront(lines)
+        writeln(line)
+    }
+    return count
+}

@@ -1,0 +1,78 @@
+package cn.xingyeji.vmp.vm.source
+
+internal object VmsLibrary {
+    val defaultBuiltins = listOf(
+        "arrayOf", "println", "tabulate", "len", "alloc", "readln", "print",
+        "writeln", "assert", "assertEq", "assertNe", "assertArrayEq", "argc", "arg", "free"
+    )
+
+    // count(array, value) already belongs to std:array. Keep predicate calls separate.
+    val arrayExtensions = mapOf(
+        "map" to "map", "mapIndexed" to "mapIndexed", "filter" to "filter",
+        "fold" to "fold", "any" to "any", "all" to "all",
+        "sum" to "sum", "sumOf" to "sumOf", "count" to "countWhere"
+    )
+
+    // Used by both import discovery and code generation. count() { ... } has a predicate.
+    fun isLengthCall(tokens: List<Token>, member: Int): Boolean {
+        val name = tokens[member].text
+        if (name != "count" && name != "isEmpty" && name != "isNotEmpty") return false
+        if (tokens.getOrNull(member + 1)?.text != "(" || tokens.getOrNull(member + 2)?.text != ")") return false
+        val next = tokens.getOrNull(member + 3)
+        return name != "count" || next?.text != "{" || next.line != tokens[member + 2].line
+    }
+
+    val modules = listOf("std:math", "std:array", "std:text", "std:deque", "std:map", "std:csv", "std:functional")
+
+    // Only bundled resources are shared. Keep tokenization lazy even when listing the catalog.
+    private class Module(val name: String) {
+        val source by lazy {
+            val path = "/vmp/stdlib/${name.substringAfter(':')}.xyj"
+            val stream = checkNotNull(javaClass.getResourceAsStream(path)) { "Missing resource $path" }
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+        val tokens by lazy { tokenize(source, name) }
+        val signatures by lazy {
+            source.lineSequence()
+                .filter { it.startsWith("fun ") && !it.startsWith("fun _") }
+                .map { it.substringBefore('{').trimEnd() }
+                .toList()
+        }
+    }
+
+    private val bundled = modules.associateWith(::Module)
+
+    fun tokens(module: String, sources: MutableMap<String?, String>?): List<Token> {
+        val resource = bundled.getValue(module)
+        sources?.put(module, resource.source)
+        return resource.tokens
+    }
+
+    fun signatures(module: String): List<String> =
+        requireNotNull(bundled[module]) { "Unknown library '$module'" }.signatures
+
+    // Dynamic library code builds text with alloc() and stores booleans in integer slots.
+    // Describe these results at the call boundary without changing the representation.
+    fun legacyResult(module: String?, qualifiedName: String): String? {
+        if (module !in modules) return null
+        val name = qualifiedName.substringAfterLast('.').removePrefix("builtin@")
+        if (providers[name] != module) return null
+        return when (name) {
+            "join", "repeatText", "replaceAll", "toText", "csvQuote", "csvFormat" -> "String"
+            "startsWith", "endsWith", "contains", "isInt", "arrayEquals", "mapHas", "csvValid" -> "Bool"
+            "find", "findFrom", "compareText", "countMatches", "parseInt", "count", "indexOf",
+            "binarySearch", "dequeSize", "dequeCapacity", "mapSize", "csvColumn" -> "Int"
+            else -> null
+        }
+    }
+
+    // Only public functions are available without an import. Keep the CLI catalog and lookup in sync.
+    val providers: Map<String, String> by lazy {
+        buildMap {
+            for (module in modules) for (signature in signatures(module)) {
+                val name = signature.removePrefix("fun ").substringBefore('(').substringBefore('<')
+                check(put(name, module) == null) { "Ambiguous standard function '$name'" }
+            }
+        }
+    }
+}

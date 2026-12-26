@@ -1,0 +1,33 @@
+/* Count ASCII digits, ASCII letters and other Unicode code points.
+   Line separators are not included. */
+const DIGIT = 0;
+const LETTER = 1;
+const OTHER = 2;
+
+fun main() {
+    const counts = [0, 0, 0];
+    do {
+        const line = readln();
+        if (line == 0) { break; }
+        for (let i = 0; i < len(line); i++) {
+            counts[category(line[i])]++;
+        }
+        free(line);
+    } while (true);
+
+    let total = 0;
+    for (let i = 0; i < len(counts); i++) {
+        print(counts[i]);
+        total += counts[i];
+    }
+    free(counts);
+    return total;
+}
+
+fun category(c) {
+    switch (c) {
+        case '0' .. '9': return DIGIT;
+        case 'A' .. 'Z', 'a' .. 'z': return LETTER;
+        default: return OTHER;
+    }
+}

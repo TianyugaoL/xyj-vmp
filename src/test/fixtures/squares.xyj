@@ -1,0 +1,12 @@
+fun main() {
+    val numbers = arrayOf(1, 2, 3, 4)
+    val squares = map(numbers) {
+        it * it
+    }
+    val title = "Squares"
+    println(f"$title (${squares.size})")
+    for ((index, value) in squares) {
+        println(f"${numbers[index]} -> $value")
+    }
+    return squares[squares.size - 1]
+}

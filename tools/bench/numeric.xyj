@@ -1,0 +1,10 @@
+// 基准：Long 与 Float 算术循环。
+fun main(n: Int): Int {
+    let longTotal = 0L;
+    let floatTotal: Float = 0.0;
+    for (let i = 0; i < n; i++) {
+        longTotal += Long(i) * 3L;
+        floatTotal += Float(i) * 0.5;
+    }
+    return Int(longTotal % 1000003L) + (floatTotal > 0.0 ? 1 : 0);
+}

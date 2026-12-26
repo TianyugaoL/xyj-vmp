@@ -1,0 +1,105 @@
+import "std:deque";
+import "std:map";
+
+fun test_deque_wrap_grow() {
+    using q = dequeNew(3) with dequeFree;
+    dequePushBack(q, 10);
+    dequePushBack(q, 20);
+    dequePushBack(q, 30);
+    assertEq(10, dequePopFront(q));
+    dequePushBack(q, 40);
+    assertEq(4, dequePushFront(q, 15));
+    assertEq(6, dequeCapacity(q));
+    assertEq(20, dequeSet(q, 1, -1));
+    using expected = [15, -1, 30, 40];
+    using snapshot = dequeToArray(q);
+    assertArrayEq(expected, snapshot);
+    assertEq(40, dequePopBack(q));
+    assertEq(15, dequeFirst(q));
+    assertEq(30, dequeLast(q));
+    assertEq(10, dequeReserve(q, 10));
+    assertEq(-1, dequeGet(q, 1));
+    return;
+}
+
+fun test_deque_clear_and_reuse() {
+    using q = dequeNew(0) with dequeFree;
+    using empty = dequeToArray(q);
+    assertEq(0, len(empty));
+    dequePushFront(q, 0);
+    dequePushBack(q, -1);
+    const size = dequeCapacity(q);
+    dequeClear(q);
+    assertEq(0, dequeSize(q));
+    assertEq(size, dequeReserve(q, 0));
+    dequePushFront(q, 2147483647);
+    dequePushFront(q, -2147483648);
+    assertEq(2147483647, dequePopBack(q));
+    assertEq(-2147483648, dequePopBack(q));
+    return;
+}
+
+fun test_map_deleted_collision() {
+    using m = mapNew() with mapFree;
+    // All three start at the same slot in a four-slot table.
+    mapPut(m, 3, 10);
+    mapPut(m, 7, 20);
+    mapPut(m, 11, 30);
+    assert(mapRemove(m, 3));
+    assert(!mapRemove(m, 3));
+    assertEq(21, mapAdd(m, 7, 1));
+    assertEq(2, mapSize(m));
+    mapPut(m, 15, 40);
+    assertEq(30, mapGet(m, 11, -1));
+    assertEq(-99, mapGet(m, 3, -99));
+    using keys = mapKeys(m);
+    sort(keys);
+    using expected = [7, 11, 15];
+    assertArrayEq(expected, keys);
+    return;
+}
+
+fun test_map_growth_and_boundaries() {
+    using m = mapNew() with mapFree;
+    using keys = [0, -1, 1, 4, 8, 9, -2147483648, 2147483647];
+    for (const i, key in keys) { mapPut(m, key, i); }
+    for (const i, key in keys) {
+        assert(mapHas(m, key));
+        assertEq(i, mapGet(m, key, -1));
+    }
+    assertEq(8, mapSize(m));
+    mapClear(m);
+    assert(!mapHas(m, 0));
+    assertEq(-7, mapAdd(m, 0, -7));
+    return;
+}
+
+fun test_map_text_keys_are_copied() {
+    using m = textMapNew() with mapFree;
+    using key = "🌍a";
+    mapPut(m, key, 42);
+    key[1] = 'b';
+    assert(!mapHas(m, key));
+    using original = "🌍a";
+    assertEq(42, mapGet(m, original, 0));
+    using keys = mapKeys(m) with freeParts;
+    mapClear(m);
+    assertArrayEq(original, keys[0]);
+    assertEq(0, mapSize(m));
+    return;
+}
+
+fun test_map_text_collision() {
+    using m = textMapNew() with mapFree;
+    using first = "FB";
+    using second = "Ea";
+    using empty = "";
+    mapAdd(m, first, 1);
+    mapAdd(m, second, 2);
+    mapPut(m, empty, 0);
+    assert(mapRemove(m, first));
+    assertEq(5, mapAdd(m, second, 3));
+    assertEq(0, mapGet(m, empty, 9));
+    assertEq(2, mapSize(m));
+    return;
+}

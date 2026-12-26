@@ -1,0 +1,201 @@
+"""Exercise the Linux archive in isolation. Invoked by Gradle's verifyLinux task."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def unpack(archive, work):
+    scripts = {"vmp/bin/vmp", "vmp/smoke-linux.sh"}
+    seen = set()
+    with tarfile.open(archive, "r:gz") as package:
+        for member in package:
+            path = Path(member.name)
+            require(path.parts[:1] == ("vmp",) and ".." not in path.parts, f"Invalid path {path}")
+            require(member.isfile() or member.isdir(), f"Unexpected entry {path}")
+            require(path not in seen, f"Duplicate entry {path}")
+            seen.add(path)
+            mode = 0o755 if member.isdir() or member.name in scripts else 0o644
+            require(stat.S_IMODE(member.mode) == mode, f"Wrong permissions on {path}: {member.mode:o}")
+    subprocess.run(["tar", "-xzf", archive, "-C", work], check=True)
+    root = work / "vmp"
+    runtime, = (root / "lib").glob("vmp-*.jar")
+    with zipfile.ZipFile(runtime) as jar:
+        require("vmp/runtime/classes.dex" in jar.namelist(), "Missing embedded DEX runtime")
+        for entry in jar.infolist():
+            mode = 0o755 if entry.is_dir() else 0o644
+            require(stat.S_IMODE(entry.external_attr >> 16) == mode, f"Wrong mode in JAR: {entry.filename}")
+    for doc in root.rglob("*.md"):
+        for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8")):
+            target = link.split("#")[0]
+            if target and "://" not in target:
+                file = (doc.parent / target).resolve()
+                require(root in file.parents and file.is_file(), f"Broken link in {doc.name}: {link}")
+    return root
+
+
+def verify_editor(vm, work, run):
+    source = work / "main.xyj"
+    dep = work / "local module.xyj"
+    dep.write_text("public fun value() = 42;", encoding="utf-8")
+    run(vm, "pkg", "init")
+    run(vm, "pkg", "add", "demo", dep.name)
+    run(vm, "pkg", "check")
+    source.write_text('import "pkg:demo" as lib;fun main(){/* { /* } */ */writeln("🌍;{}");return lib.value();}')
+    run(vm, "fmt", "--check", source, status=1, diagnostic="Formatting required")
+    run(vm, "fmt", "--write", source)
+    run(vm, "fmt", "--check", source)
+    require(run(vm, "run", source) == ["🌍;{}", "42"], "Formatted source failed")
+
+    uri = source.as_uri()
+    ref = {"uri": uri}
+    doc = {"textDocument": ref}
+    position = {**doc, "position": {"line": 0, "character": 5}}
+    library = work / "numbers.xyj"
+    library.write_text("private fun hidden() = 21\nfun value() = hidden() * 2\n", encoding="utf-8")
+    nested = work / "views/report.xyj"
+    nested.parent.mkdir()
+    nested_source = "import numbers.value as answer\nfun show() = answer()\n"
+    nested.write_text(nested_source, encoding="utf-8")
+    project = "import numbers as math\nimport views.report\nfun main() = math.value()"
+    nested_doc = {"textDocument": {"uri": nested.as_uri()}}
+    call = {**nested_doc, "position": {"line": 1, "character": 15}}
+    scoped = 'fun a() { val x = 1; return x }\nfun main() { println("\U0001f600"); val x = 2; return x }'
+    second = scoped.splitlines()[1]
+    def column(index):
+        return len(second[:index].encode("utf-16-le")) // 2
+
+    messages = [
+        ("initialize", {}),
+        ("textDocument/didOpen", {"textDocument": {**ref, "text": "fun main() = false + 1;"}}),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": "fun main()=42;"}]}),
+        ("textDocument/hover", position),
+        ("textDocument/definition", position),
+        ("textDocument/completion", position),
+        ("textDocument/documentSymbol", doc),
+        ("textDocument/formatting", doc),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": project}]}),
+        ("textDocument/completion", {**doc, "position": {"line": 2, "character": 18}}),
+        ("textDocument/definition", {**doc, "position": {"line": 2, "character": 19}}),
+        ("textDocument/didOpen", {"textDocument": {"uri": nested.as_uri(), "text": nested_source}}),
+        ("textDocument/definition", call),
+        ("textDocument/hover", call),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": scoped}]}),
+        ("textDocument/definition", {**doc, "position": {"line": 1, "character": column(second.rindex("x"))}}),
+        ("shutdown", {}),
+        ("exit", {}),
+    ]
+    frames = bytearray()
+    for i, (method, params) in enumerate(messages):
+        packet = {"jsonrpc": "2.0", "method": method, "params": params}
+        if method not in ("textDocument/didOpen", "textDocument/didChange", "exit"):
+            packet["id"] = i
+        data = json.dumps(packet).encode()
+        frames.extend(f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
+    output = subprocess.run([vm, "lsp"], cwd=work, input=frames, capture_output=True, check=True, timeout=60)
+    stream = io.BytesIO(output.stdout)
+    replies = []
+    while header := stream.readline():
+        size = int(header.split(b":")[1])
+        require(stream.readline() == b"\r\n", "Bad LSP header")
+        replies.append(json.loads(stream.read(size)))
+    require(len(replies) == 17 and replies[1]["params"]["diagnostics"] and
+            not replies[2]["params"]["diagnostics"] and "main" in replies[3]["result"]["contents"]["value"]
+            and replies[4]["result"]["uri"] == uri and {"label": "main"} in replies[5]["result"]
+            and replies[6]["result"][0]["name"] == "main" and replies[7]["result"][0]["newText"].endswith("\n"),
+            replies)
+    require(not replies[8]["params"]["diagnostics"] and replies[9]["result"] == [{"label": "value"}]
+            and not replies[11]["params"]["diagnostics"] and replies[10]["result"] == replies[12]["result"]
+            and replies[12]["result"]["uri"] == library.as_uri()
+            and replies[12]["result"]["range"]["start"] == {"line": 1, "character": 4}
+            and "fun value()" in replies[13]["result"]["contents"]["value"], replies[8:])
+    require(not replies[14]["params"]["diagnostics"] and
+            replies[15]["result"]["range"]["start"] == {"line": 1, "character": column(second.index("x"))},
+            replies[14:])
+    dep.write_text("public fun value() = 0;")
+    run(vm, "pkg", "check", status=1, diagnostic="checksum mismatch")
+    run(vm, "check", source, status=1, diagnostic="checksum mismatch")
+    run(vm, "pkg", "remove", "demo")
+    run(vm, "check", source, status=1, diagnostic="Unknown package")
+    print("PASS local package checksums, formatter idempotence and LSP stdio session")
+
+
+def verify(root, work, d8):
+    def run(*args, status=0, diagnostic=None):
+        result = subprocess.run(args, cwd=work, input="", capture_output=True, encoding="utf-8", timeout=120)
+        require(result.returncode == status and (not diagnostic or diagnostic in result.stderr),
+                f"Unexpected result for {args} (exit {result.returncode})\n{result.stdout}\n{result.stderr}")
+        return result.stdout.splitlines()
+
+    vm = root / "bin/vmp"
+    examples = root / "examples"
+    smoke = run(root / "smoke-linux.sh")
+    require(smoke and smoke[-1] == "VMP smoke test passed", smoke)
+    for level in ("-O0", "-O1"):
+        results = run(vm, "test", level, "--check-heap", examples / "main.xyj")
+        require(results[-1] == "Tests: passed=4 failed=0 errors=0", results)
+    run(vm, "test", "--min-coverage", "70", examples / "main.xyj")
+    run(vm, "test", "--exact", "test_loops", "--min-coverage", "100", examples / "main.xyj",
+        status=1, diagnostic="LOW COVERAGE")
+    print("PASS Linux smoke test, both optimization levels and coverage checks")
+
+    verify_editor(vm, work, run)
+    jdk = Path(os.environ["JAVA_HOME"]) / "bin"
+    run(jdk / "javac", "-encoding", "UTF-8", "-d", "classes", Path(__file__).resolve().parents[1] / "src/test/fixtures/Score.java")
+    run(jdk / "jar", "--create", "--file", "score.jar", "--main-class", "demo.Score", "-C", "classes", ".")
+    run(jdk / "java", "-cp", d8, "com.android.tools.r8.D8", "--release", "--min-api", "21",
+        "--thread-count", "1", "--output", ".", "score.jar")
+    methods = [f"demo.Score#{name}(II)I" for name in ("total", "distance", "percent", "adjust", "reward")]
+    for source, output in (("score.jar", "protected.jar"), ("classes.dex", "protected.dex")):
+        listing = run(vm, "protect", "list", source, "demo.Score")
+        require(all(f"OK {name}" in listing for name in methods), listing)
+        run(vm, "protect", source, output, *methods)
+        run(vm, "protect", "check", output)
+        original = (work / output).read_bytes()
+        require(original != (work / source).read_bytes(), f"Unchanged {output}")
+        run(vm, "protect", source, output, *methods, status=1, diagnostic="Output already exists")
+        require(original == (work / output).read_bytes(), f"Overwrote {output}")
+    for args in (("7", "6"), ("3", "4", "float"), ("-1024", "6", "switch")):
+        expected = run(jdk / "java", "-jar", "score.jar", *args)
+        actual = run(jdk / "java", "-jar", "protected.jar", *args)
+        require(actual == expected and actual, f"{args}: expected {expected}, got {actual}")
+    run(vm, "protect", "score.jar", "invalid.jar", "demo.Score#checkedSum(II)I", status=1)
+    require(not (work / "invalid.jar").exists() and not list(work.glob(".vmp-*")), "Partial output left behind")
+    print("PASS standalone JAR execution, DEX transformation, validation and failure cleanup")
+
+
+def main(archive, d8, reports):
+    checksum = archive.with_name(archive.name + ".sha256")
+    checksum.unlink(missing_ok=True)
+    suites = [ET.parse(path).getroot() for path in reports.glob("TEST-*.xml")]
+    count = sum(int(suite.attrib["tests"]) for suite in suites)
+    require(count > 0, "Missing JUnit test results")
+    for suite in suites:
+        for key in ("skipped", "errors", "failures"):
+            require(int(suite.attrib[key]) == 0, f"{suite.attrib['name']} has {key}")
+    print(f"PASS {count} JVM tests in {len(suites)} suites")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="vmp release ") as directory:
+        work = Path(directory).resolve()
+        verify(unpack(archive, work), work, d8)
+    require(hashlib.sha256(archive.read_bytes()).hexdigest() == digest, "Archive changed during verification")
+    checksum.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+    print(f"SHA-256 {digest}  {archive.name}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]))

@@ -1,0 +1,110 @@
+# XYJ 类型与开发工具
+
+每个 `.xyj` 文件都会自动检查类型。以下函数直接使用默认标准库。更多用法见 [main.xyj](../examples/main.xyj)。
+
+```kotlin
+fun <T> first(items: Array<T>): T = items[0]
+
+fun main() {
+    val offset = 40
+    val add: (Int) -> Int = { it + offset }
+    val values = map(arrayOf(2, 3), add)
+    return first(values)
+}
+```
+
+将上面的代码保存为 `first.xyj`，执行 `vmp check first.xyj` 检查类型，再用 `vmp run --verify first.xyj` 运行，预期返回 `42`。`verify` 检查字节码的栈高度与调用约定，源码类型错误在编译阶段报告。
+
+## 编译期检查
+
+- 局部声明从初值推导类型，后续赋值保持相同类型。条件和断言使用 Bool，下标、范围端点和步长使用 Int。三元表达式两臂和函数各条返回路径必须一致。裸 return 返回整数 0。
+- 未标注的普通形参从实参或默认表达式推导，各次调用共享一种签名。没有足够信息时请标注。函数结果可以前向推导，递归环需要显式结果类型。推导最多深入 64 个函数。main 接收 Int，返回 Int 或 Bool。
+- 旧式标准库的部分接口保留动态槽。编译器检查已知类型，下标越界、除零和资源配额仍由运行时检查。
+- 顶层常量和全局初值继续采用整数常量表达式，同时检查 Bool 和 Int。请把 Long、浮点字面量、闭包和引用对象的初始化放在函数内。一般使用 `val` 或 `var`，需要显式清理资源时可以使用 `using`。托管堆规则见 [资源管理](vms-managed.md)。
+
+## 泛型和枚举
+
+```text
+enum State { Ready, Done }
+struct Pair<A, B> { first: A, second: B }
+fun <T> choose(useFirst: Bool, a: T, b: T): T = useFirst ? a : b;
+fun main() {
+    let record: Pair<State, Int> = Pair(State.Ready, 42);
+    switch (record.first) {
+        case State.Ready: return choose(true, record.second, 0);
+        default: return 0;
+    }
+}
+```
+
+调用和构造时由实参绑定类型变量，重复类型变量要求一致。泛型采用擦除实现，函数体只能使用类型已知的操作，不支持约束、显式调用类型实参或专门化。枚举是具名无载荷成员，序号从 0 开始。不同枚举不能直接比较。switch 尚不做穷尽性推断，需要返回值的分支建议写 default。
+
+## 数组、闭包和高阶函数
+
+调用泛型函数时，前面的实参可以为尾随 Lambda 提供类型。这里 `map` 从数组推导出 `it` 为 `Int`，`fold` 从初值和数组推导出两个参数都是 `Int`。程序输出 `sum=14, count=3`，返回 14。
+
+```kotlin
+import "std:functional" as seq
+fun main() {
+    val squares = seq.map([1, 2, 3]) { it * it }
+    val total = seq.fold(squares, 0) { sum, n -> sum + n }
+    println("sum=$total, count=${squares.size}")
+    return total
+}
+```
+
+```text
+fun main() {
+    let rows = 2;
+    let grid: Array<Array<Int>> = tabulate(rows, lambda(i: Int) =>
+        tabulate(3, lambda(j: Int) => 10 * i + j));
+    grid[0][1] = 31;
+    return grid[0][1] + grid[1][1];
+}
+```
+
+`Array<T>` 可逐层嵌套，行长可不同。每一行可以独立创建或共享引用。非空字面量从元素推导，空数组使用 `let empty: Array<Int> = [];` 或 `tabulate(0, ...)`。alloc(n) 创建零填充的 Array<Int>。tabulate(n, f) 依次调用 f(0) 到 f(n-1)，每次生成一个元素。
+
+`(A, B) -> R` 表示两个参数和一个结果，`() -> R` 表示无参数。也可以写成 `Fn<A,B,R>` 和 `Fn<R>`。lambda 使用表达式体。直接赋给带函数类型标注的局部变量时可以省略形参类型。闭包按创建时的值捕获局部变量，后续重新绑定不影响捕获值，引用指向的对象仍共享。全局变量在执行时读取。普通具体函数可以按名称传递，作为函数值调用时必须传齐全部参数。闭包环境占一个额外参数槽。泛型函数本身不能直接作为函数值传递。
+
+## 数字
+
+- Int 是有符号 32 位整数，Long 是有符号 64 位整数，十进制字面量带大写 L，例如 `4000000000L`。Long 按补码回绕，支持四则、取余、比较、位运算及移位。移位量是 Int，仅用低 6 位。每个装箱的 Long 消耗 3 个堆槽，包含头部。
+- Float 使用 IEEE 754 单精度，支持 `3.5`、`2f` 和 `1.5e-2`。除以零可得到无穷大或 NaN。NaN 与自身不相等，正负零相等。暂不提供 Double。
+- 不自动混合数值类型。用 Int(x)、Long(x)、Float(x) 显式转换。Long 转 Int 保留低 32 位。浮点转整数向零截断，超出范围时饱和，NaN 转 0。print 按数值类型输出。新操作码需要新版 VM，旧版字节码仍可读取。
+
+## 可见性和离线依赖
+
+顶层声明前可写 public 或 private，未标记的声明默认公开。private 名称只在本文件可用。别名导入通过模块名访问，普通导入仍共享公开名称。可见性用于源码名称解析，不能充当数据隔离机制。
+
+将 vmp 加入 PATH，在入口文件所在目录执行。示例的本地依赖保存在项目内部。
+
+```sh
+mkdir -p lib
+printf '%s\n' 'private fun base() = 40; public fun answer() = base() + 2;' > lib/demo.xyj
+vmp pkg init
+vmp pkg add demo lib/demo.xyj
+vmp pkg list
+vmp pkg check
+printf '%s\n' 'import "pkg:demo" as d; fun main() = d.answer();' > main.xyj
+vmp run main.xyj
+```
+
+用 `vmp pkg list` 查看登记项。提交模块源码及 `xyj.lock`。add 锁定相对路径和该文件的 SHA-256，文件改变后需要再次 add。remove NAME 只删除记录。pkg 导入按锁文件校验实际读取的字节。普通相对导入不使用锁文件，传递依赖需分别登记并通过 pkg 引用。没有远程仓库、版本求解或自动下载。
+
+## 格式化和编辑器
+
+fmt 与 lsp 需要 PATH 中的 Python 3.9 或更高版本，只使用标准库。编译和执行程序仍只需 JDK 17。
+
+```sh
+vmp fmt main.xyj
+vmp fmt --write main.xyj
+vmp fmt --check main.xyj
+vmp lsp
+```
+
+fmt 默认输出到标准输出，支持用 - 读取标准输入。--write 原子替换单个文件，--check 遇到格式差异返回非零状态。处理缩进、语句分行和常用运算符间距，保留字符串、字符和注释内容。格式化不能替代编译检查。
+
+在[账本示例](../examples/ledger/README.md)中，入口为 `examples/ledger/main.xyj`，金额模块为 `core/money.xyj`。将编辑器的 LSP 启动命令设为 `vmp lsp`，使用标准输入输出、文件 URI、UTF-16 位置和全文同步。打开和修改文档时对内存中的文本执行编译检查，依赖从磁盘读取。每次检查启动一个短生命周期 JVM，最多等待 20 秒，报告首个错误。
+
+先打开项目入口，再打开其直接引用的模块，编辑器将沿用入口目录。输入 `money.` 可以补全该模块的公开成员。对按名导入的函数或别名可悬停查看声明、跳转到定义。文档符号列表只列出当前文件的声明。修改依赖后请先保存，再重新检查引用方。局部同名遮蔽仍可能影响跳转结果。调试器表达式仍按 32 位槽读取。

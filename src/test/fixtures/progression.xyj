@@ -1,0 +1,9 @@
+// Print an inclusive progression, then return its sum. Default to a step of one.
+fun main(first, last, delta) {
+    let total = 0;
+    for (const n in first .. last step delta != 0 ? delta : 1) {
+        print(n);
+        total += n;
+    }
+    return total;
+}

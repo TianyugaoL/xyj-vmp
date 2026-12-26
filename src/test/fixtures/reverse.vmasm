@@ -1,0 +1,48 @@
+# Reverse each input line by Unicode code point. Return the number of lines.
+# Locals: 0 source, 1 destination, 2 length, 3 index, 4 count.
+next: READLN
+      STORE 0
+      LOAD 0
+      JZ done
+      LOAD 0
+      LEN
+      STORE 2
+      LOAD 2
+      ALLOC
+      STORE 1
+      PUSH 0
+      STORE 3
+
+loop: LOAD 3
+      LOAD 2
+      LT
+      JZ write
+      LOAD 1
+      LOAD 3
+      LOAD 0
+      LOAD 2
+      PUSH 1
+      SUB
+      LOAD 3
+      SUB
+      AGET
+      ASET
+      LOAD 3
+      PUSH 1
+      ADD
+      STORE 3
+      JMP loop
+
+write: LOAD 1
+       WRITELN
+       LOAD 0
+       FREE
+       LOAD 1
+       FREE
+       LOAD 4
+       PUSH 1
+       ADD
+       STORE 4
+       JMP next
+done: LOAD 4
+      RET

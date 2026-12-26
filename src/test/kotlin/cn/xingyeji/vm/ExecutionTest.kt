@@ -1,0 +1,127 @@
+package cn.xingyeji.vm
+
+import cn.xingyeji.vmp.vm.assembly.*
+import cn.xingyeji.vmp.vm.compiler.*
+import cn.xingyeji.vmp.vm.model.*
+import cn.xingyeji.vmp.vm.runtime.*
+import kotlin.test.*
+
+class ExecutionTest {
+    @Test fun decodedLoopsPreserveFaultsAtEveryExitAndInsidePartialSequences() {
+        val prefix = """
+            loop: LOAD 0
+            PUSH 1
+            SUB
+            STORE 0
+            LOAD 0
+            PUSH 0
+            GT
+            JZ done
+            JMP loop
+            done: LOAD 0
+        """.trimIndent()
+        val assembler = VmAssembler()
+        for (tail in listOf("LOAD 10\nADD\nSTORE 0", "PUSH 2\nSUB\nSTORE 10", "PUSH 0\nDIV")) {
+            compare(assembler.assemble("$prefix\n$tail\nRET"), intArrayOf(80), limit = 1_000)
+        }
+        val program = assembler.assemble("$prefix\nPUSH 1\nADD\nSTORE 0\nLOAD 0\nRET")
+        for (limit in 705..730) compare(program, intArrayOf(80), limit, capacity = 2)
+    }
+
+    @Test fun hotPackedLoopsKeepExactStepLimitsAndFaultState() {
+        for (optimize in listOf(false, true)) {
+            val program = VmCompiler(optimize).compile("""
+                fun divide(x: Int, y: Int) = x / y
+                fun main(n, divisor) {
+                    var total = 0
+                    while (n > 0) {
+                        total += n
+                        n--
+                    }
+                    return divide(total, divisor)
+                }
+            """)
+            val packed = VmProgram.fromByteArray(program.toByteArray())
+            for (limit in 250..270) compare(packed, intArrayOf(500, 2), limit)
+            compare(packed, intArrayOf(500, 0), 20_000)
+            compare(packed, intArrayOf(500, 2), 20_000)
+        }
+    }
+
+    @Test fun packedBranchesCallsAndFaultsMatchRawWordExecution() {
+        val builder = VmBuilder().jump("start")
+        repeat(30) { builder.push(Int.MAX_VALUE) }
+        val program = builder.label("start").load(0).push(1).sub().store(0)
+            .load(0).jumpIfZero("done").jump("start")
+            .label("done").push(Int.MIN_VALUE).call("divide").ret()
+            .label("divide").load(1).div().ret().build()
+        val loaded = VmProgram.fromByteArray(program.toByteArray())
+        val raw = VmProgram(program.words)
+        val machine = VmMachine(100, 20)
+        for (divisor in listOf(0, 2)) {
+            val args = intArrayOf(2, divisor)
+            val reference = machine.debug(raw, args)
+            val expected = runCatching { reference.resume().result }
+            for (code in listOf(program, loaded)) {
+                compare(code, args)
+                val session = machine.debug(code, args)
+                assertEquals(62, session.resume(setOf(62)).pc)
+                val actual = runCatching { session.finish() }
+                assertEquals(expected.getOrNull(), actual.getOrNull())
+                assertEquals(expected.exceptionOrNull()?.message, actual.exceptionOrNull()?.message)
+                assertEquals(reference.snapshot(), session.snapshot())
+                assertEquals(reference.stats(), session.stats())
+                assertEquals(reference.backtrace(), session.backtrace())
+            }
+        }
+    }
+
+    // The debugger executes one instruction at a time and serves as a reference for run().
+    private fun compare(program: VmProgram, args: IntArray, limit: Int = 100, capacity: Int = 20) {
+        val machine = VmMachine(limit, capacity)
+        val reference = machine.debug(program, args)
+        val fast = machine.debug(program, args)
+        val expected = runCatching { reference.resume().result }
+        val actual = runCatching { fast.finish() }
+        assertEquals(expected.exceptionOrNull()?.javaClass, actual.exceptionOrNull()?.javaClass)
+        assertEquals(expected.exceptionOrNull()?.message, actual.exceptionOrNull()?.message)
+        assertEquals(expected.getOrNull(), actual.getOrNull())
+        assertEquals(reference.snapshot(), fast.snapshot())
+        assertEquals(reference.stats(), fast.stats())
+    }
+
+    @Test fun localUpdatesAndTestsMatchStepping() {
+        for (op in listOf("LT", "LE", "GT", "GE", "EQ", "NE")) {
+            val program = VmAssembler().assemble("""
+                PUSH 42
+                LOAD 0
+                LOAD 1
+                $op
+                JZ done
+                LOAD 0
+                LOAD 1
+                ADD
+                STORE 2
+                LOAD 2
+                PUSH 1
+                SUB
+                STORE 2
+                done: LOAD 2
+                RET
+            """.trimIndent())
+            for (n in listOf(Int.MIN_VALUE, 1, Int.MAX_VALUE)) compare(program, intArrayOf(n, 1))
+        }
+    }
+
+    @Test fun limitsAndInvalidSlotsPreservePartialState() {
+        val loop = VmCompiler().compile("fun main(n){while(n>0){n--;} return n;}")
+        for (steps in 1..24) compare(loop, intArrayOf(2), limit = steps)
+        compare(loop, intArrayOf(2), capacity = 1)
+        for (body in listOf("LOAD 10\nADD\nSTORE 0", "PUSH 2\nADD\nSTORE 10")) {
+            compare(VmAssembler().assemble("LOAD 0\n$body\nRET"), intArrayOf(3))
+        }
+        val raw = VmProgram(arrayListOf(VmCode.LOAD.code, 0, VmCode.PUSH.code, 0,
+            VmCode.GT.code, 0, VmCode.JZ.code, 1, VmCode.RET.code, 0))
+        compare(raw, intArrayOf(0))
+    }
+}

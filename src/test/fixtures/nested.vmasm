@@ -1,0 +1,13 @@
+# Compute (x * 2) + 1
+LOAD 0
+CALL outer
+RET
+
+outer: CALL twice
+       PUSH 1
+       ADD
+       RET
+
+twice: PUSH 2
+       MUL
+       RET

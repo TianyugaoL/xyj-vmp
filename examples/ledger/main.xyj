@@ -1,0 +1,87 @@
+import core.money
+import core.calendar.validDate
+import core.calendar.validMonth
+import core.book
+import io.report
+
+private fun errorAt(record: Int, reason: String): Int {
+    println("Record $record: $reason")
+    return -1
+}
+
+private fun column(header: Array<String>, key: String): Int {
+    var found = -1
+    for ((i, field) in header) {
+        if (field == key) {
+            if (found >= 0) { return -1 }
+            found = i
+        }
+    }
+    return found
+}
+
+fun main() {
+    val month = if (argc() == 0) "" else arg(0)
+    if (argc() > 1 || (argc() == 1 && !validMonth(month))) {
+        println("Expected one optional month in YYYY-MM format")
+        return -1
+    }
+    val first = csvRead()
+    if (first == 0) { return errorAt(1, "missing header") }
+    val header: Array<String> = first
+    val dateIndex = column(header, "date")
+    val nameIndex = column(header, "category")
+    val amountIndex = column(header, "amount")
+    if (dateIndex < 0 || nameIndex < 0 || amountIndex < 0) {
+        return errorAt(1, "expected date, category and amount exactly once")
+    }
+    val ledger = book.create()
+    var number = 1
+    while (true) {
+        val raw = csvRead()
+        if (raw == 0) { break }
+        number++
+        val row: Array<String> = raw
+        if (row.size != header.size) { return errorAt(number, "invalid CSV or wrong column count") }
+        val date: String = trim(row[dateIndex])
+        val category: String = trim(row[nameIndex])
+        val amount: String = trim(row[amountIndex])
+        if (!validDate(date)) { return errorAt(number, "invalid date") }
+        if (category.isEmpty()) { return errorAt(number, "missing category") }
+        val cents = money.parse(amount)
+        if (cents == money.INVALID) { return errorAt(number, "invalid amount") }
+        if (month.isEmpty() || startsWith(date, month)) {
+            book.record(ledger, category, cents)
+        }
+    }
+    report.write(ledger)
+    return ledger.total.count
+}
+
+fun test_money() {
+    assertEq(-9, money.parse("-0.09"))
+    assertEq(250, money.parse("+2.5"))
+    assertEq(2147483647, money.parse("21474836.47"))
+    for (invalid in arrayOf("", "+", ".", "3.", "1.005", "21474836.48", "1e3")) {
+        assertEq(money.INVALID, money.parse(invalid))
+    }
+    assertEq("-0.09", money.format(-9L))
+    assertEq("42949672.94", money.format(4294967294L))
+}
+
+fun test_calendar() {
+    assert(validDate("2000-02-29"))
+    assert(!validDate("1900-02-29"))
+    assert(!validDate("2026-04-31"))
+    assert(!validMonth("2026-13"))
+}
+
+fun test_book() {
+    val ledger = book.create()
+    book.record(ledger, "Groceries", -1000)
+    book.record(ledger, "Groceries", 250)
+    book.record(ledger, "Salary", 2147483647)
+    assertEq(2, book.lookup(ledger, "Groceries").count)
+    assertEq(2147483897L, ledger.total.income)
+    assertEq(1000L, ledger.total.expense)
+}

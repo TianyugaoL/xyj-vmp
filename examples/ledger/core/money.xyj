@@ -1,0 +1,35 @@
+val INVALID = -2147483648
+
+// Keep one Int value as the error marker. Totals are accumulated in Long.
+fun parse(text: String): Int {
+    if (text.isEmpty()) { return INVALID }
+    val negative = text[0] == '-'
+    val start = if (negative || text[0] == '+') 1 else 0
+    var cents = 0L
+    var places = -1
+    for (i in start until text.length) {
+        val ch = text[i]
+        if (ch == '.' && i > start && places == -1) {
+            places = 0
+        }
+        else {
+            if (ch !in '0'..'9' || places == 2) { return INVALID }
+            cents = cents * 10L + Long(ch - '0')
+            if (cents > 2147483647L) { return INVALID }
+            if (places >= 0) { places++ }
+        }
+    }
+    if (start == text.length || places == 0) { return INVALID }
+    if (places == -1) { cents *= 100L }
+    if (places == 1) { cents *= 10L }
+    if (cents > 2147483647L) { return INVALID }
+    return if (negative) - Int(cents) else Int(cents)
+}
+
+fun format(cents: Long): String {
+    val sign = if (cents < 0L) "-" else ""
+    val magnitude = if (cents < 0L) - cents else cents
+    val fraction = Int(magnitude % 100L)
+    val pad = if (fraction < 10) "0" else ""
+    return "$sign${magnitude / 100L}.$pad$fraction"
+}
