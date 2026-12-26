@@ -26,5 +26,6 @@ internal data class VmAssembly(
     val globals: Map<String, Int> = emptyMap(),
     val constants: Map<String, Int> = emptyMap(),
     val locals: List<VmLocal> = emptyList(),
-    val sources: Map<String?, String> = emptyMap()
+    val sources: Map<String?, String> = emptyMap(),
+    val entryFile: String? = null
 )

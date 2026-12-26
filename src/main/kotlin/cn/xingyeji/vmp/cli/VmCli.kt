@@ -158,7 +158,8 @@ internal class VmCli(
             "assemble", "compile" -> {
                 val extension = if (command == "compile") "xyj" else "vmasm"
                 val flags = if (command == "compile") " [-O0|-O1]" else ""
-                val syntax = "vmp $command$flags <source.$extension|-> <output.vmp>"
+                val outputs = if (command == "compile") "<output.vmp> or <app.xyjar>" else "<output.vmp>"
+                val syntax = "vmp $command$flags <source.$extension|-> $outputs"
                 require(command == "compile" || level == null) { "Optimization levels apply only to .xyj source" }
                 require(cleanedArgs.size == first + 2) { "Expected an input and an output file. Usage: $syntax" }
                 val source = cleanedArgs[first]
@@ -171,7 +172,10 @@ internal class VmCli(
                 }
                 val target = File(cleanedArgs[first + 1])
                 val archive = command == "compile" && target.extension.equals("xyjar", true)
-                require(archive || target.extension.equals("vmp", true)) { "Expected a .vmp output file, got '$target'" }
+                require(archive || target.extension.equals("vmp", true)) {
+                    val formats = if (command == "compile") ".xyjar or .vmp" else ".vmp"
+                    "Expected a $formats output file, got '$target'"
+                }
                 val targetPath = target.toPath().toAbsolutePath()
                 require(!Files.exists(targetPath)) { "Output already exists: $target" }
                 val compiled = load(source, extension, level)

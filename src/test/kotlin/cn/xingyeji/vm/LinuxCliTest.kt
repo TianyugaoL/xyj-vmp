@@ -3,6 +3,7 @@ package cn.xingyeji.vm
 import cn.xingyeji.vmp.cli.VmCli
 import cn.xingyeji.vmp.vm.model.VmArchive
 import cn.xingyeji.vmp.vm.model.VmCode
+import java.nio.ByteBuffer
 import java.util.HexFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -55,6 +56,50 @@ class LinuxCliTest {
                 }
                 assertFailsWith<IllegalArgumentException> { invoke("run", bad.path) }
             }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun archiveValidatesSymbolsAndResolvesEntryBreakpoints() {
+        val dir = createTempDirectory("symbols").toFile()
+        try {
+            val lib = dir.resolve("lib.xyj")
+            lib.writeText("\nfun more(n: Int) = n + 1")
+            val entry = dir.resolve("start.xyj")
+            entry.writeText("import lib\nfun main() = lib.more(41)")
+            val app = dir.resolve("app.xyjar")
+            invoke("compile", "-O0", entry.path, app.path)
+            val assembly = VmArchive.read(app).assembly
+            val pc = assembly.sourceFiles.indices.first { assembly.sourceFiles[it] == "start.xyj" &&
+                assembly.sourceLines[it] == 2 } * 2
+            val debug = invoke("debug", app.path, stdin = "b :2\nb start.xyj:2\nb lib.xyj:2\nq")
+            assertContains(debug, "breakpoints=[$pc]")
+            assertContains(debug, "breakpoints=[]")
+            assertFalse(debug.contains("Invalid breakpoint"))
+            val bad = dir.resolve("bad.xyjar")
+            fun reject(transform: (ByteArray) -> ByteArray): String {
+                ZipFile(app).use { zip ->
+                    ZipOutputStream(bad.outputStream()).use { out ->
+                        for (item in zip.entries()) {
+                            val bytes = zip.getInputStream(item).use { it.readBytes() }
+                            out.putNextEntry(ZipEntry(item.name))
+                            out.write(if (item.name.endsWith(".sym")) transform(bytes) else bytes)
+                            out.closeEntry()
+                        }
+                    }
+                }
+                return assertFailsWith<IllegalArgumentException> { invoke("run", bad.path) }.message.orEmpty()
+            }
+            assertContains(reject { it.copyOf(5) }, "classes/main.sym module table at byte 5")
+            assertContains(reject { bytes ->
+                val offset = bytes.toString(Charsets.ISO_8859_1).indexOf("MAIN") + 4
+                val buffer = ByteBuffer.wrap(bytes)
+                buffer.putInt(offset, buffer.getInt(offset) + 2)
+                bytes
+            }, "Invalid XYJ main entry")
+            invoke("compile", "-", dir.resolve("simple.xyjar").path, stdin = "fun main() = 42")
+            assertEquals(listOf("42"), invoke("run", dir.resolve("simple.xyjar").path))
         } finally {
             dir.deleteRecursively()
         }

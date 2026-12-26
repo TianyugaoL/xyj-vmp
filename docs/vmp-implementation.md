@@ -462,10 +462,10 @@ vmp stdlib [MODULE]
 vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
-vmp compile [-O0|-O1] <source.xyj|-> <output.vmp>
+vmp compile [-O0|-O1] <source.xyj|-> <output.vmp|app.xyjar>
 vmp check [-O0|-O1] <file|-> ...
 vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->
-vmp inspect <file.vmp>
+vmp inspect <file.vmp|app.xyjar>
 vmp protect <input.jar|input.dex> <output> 'pkg.Class#method(II)I' ...
 vmp protect list <input.jar|input.dex> [pkg.Class]
 vmp protect check|sign|verify|encrypt|decrypt ...
@@ -480,9 +480,10 @@ vmp debug [options] <file> [integers...] [-- text arguments...]
 - `.xyj`：调用 `VmCompiler.compileWithSource`，可传 `debug` 控制是否保留源码；
 - `.vmasm`：调用 `VmAssembler.assembleWithSource`；
 - `.vmp`：调用 `VmProgram.fromByteArray`；
+- `.xyjar` 通过 `VmArchive.read` 读取程序、函数和行号信息。
 - `-`：根据命令决定读取 XYJ 还是汇编文本。
 
-`inspect` 只接受一个 `.vmp` 文件。它将整个文件读入内存，调用 `VmProgram.inspect` 校验文件头、CRC32、指令和操作数，按每条指令在原文件中占用的字节数累加统计。它无需分配展开后的指令数组。v1 每条指令固定占 8 字节，v2 和 v3 以实际编码长度为准。校验全部通过后才输出报告，按字节数降序排列，同大小按操作码名称升序排列。失败时退出码为 1。
+`inspect` 每次接受一个 `.vmp` 或 `.xyjar` 文件。读取可执行包时先显示入口、优化级别、函数数量和模块，再统计程序字节码，不计 ZIP 和符号表开销。读取裸程序时，`VmProgram.inspect` 校验文件头、CRC32、指令和操作数，无需分配展开后的指令数组。v1 每条指令固定占 8 字节，v2 和 v3 以实际编码长度为准。报告按字节数降序排列，同大小按操作码名称升序排列。失败时退出码为 1。
 
 `run` 默认读取标准输入作为程序数据；如果输入本身就是源码（`run -`），程序数据读为 EOF；`debug` 始终从文件加载，因为标准输入用于调试命令。
 

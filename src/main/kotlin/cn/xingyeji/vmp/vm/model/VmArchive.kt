@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.time.LocalDateTime
 import java.util.zip.CRC32
@@ -87,17 +88,29 @@ internal object VmArchive {
             val code = readEntry(CODE)
             require(code.size >= 16 && ByteBuffer.wrap(code).getInt(8) in 1..maxWords) { "Invalid XYJ program size" }
             val program = VmProgram.fromByteArray(code)
-            val input = DataInputStream(readEntry(SYMBOLS).inputStream())
-            require(input.readInt() == crc(code).toInt()) { "XYJ symbols do not match program" }
+            readSymbols(readEntry(SYMBOLS), program, crc(code).toInt(), level)
+        }
+    }
+
+    private fun readSymbols(bytes: ByteArray, program: VmProgram, checksum: Int, level: String): Image {
+        val input = DataInputStream(bytes.inputStream())
+        var section = "code checksum"
+        try {
+            require(input.readInt() == checksum) { "XYJ symbols do not match program" }
             val count = program.size / 2
             fun size(limit: Int): Int = input.readInt().also {
                 require(it in 0..limit && it <= input.available()) { "Invalid XYJ metadata count" }
             }
+            section = "module table"
             val modules = List(size(minOf(65536, count + 1))) { input.readUTF() }
             require(modules.isNotEmpty() && modules.all { it.isNotBlank() }) { "Invalid module table" }
+            val names = HashSet<String>()
             var previous = -1
+            section = "function table"
             val functions = List(size(minOf(count, input.available() / 16))) {
+                section = "function $it"
                 val name = input.readUTF()
+                require(name.isNotBlank() && names.add(name)) { "Invalid or duplicate function name: $name" }
                 val kind = VmFunction.Kind.valueOf(input.readUTF())
                 val pc = input.readInt()
                 val width = input.readInt()
@@ -112,8 +125,16 @@ internal object VmArchive {
                 previous = pc
                 fn
             }
-            require(functions.singleOrNull { it.kind == VmFunction.Kind.MAIN }?.name == "main") { "Missing XYJ main" }
-            require(input.available().toLong() == count * 8L) { "Invalid XYJ line table size" }
+            val main = functions.singleOrNull { it.kind == VmFunction.Kind.MAIN }
+            require(main != null && main.name == "main") { "Missing XYJ main" }
+            // Code starts at main or jumps over functions emitted before it.
+            if (main.entryPc != 0) {
+                require(program[0] == Op.JMP && program[1] == main.entryPc &&
+                    functions.first().entryPc == 2 && functions.first() != main) { "Invalid XYJ main entry" }
+            }
+            require(input.available().toLong() == count * 8L) {
+                "Invalid $SYMBOLS line table at byte " + (bytes.size - input.available())
+            }
             val files = ArrayList<String?>(count)
             val lines = ArrayList<Int>(count)
             repeat(count) {
@@ -124,7 +145,12 @@ internal object VmArchive {
                 lines.add(line)
             }
             val linked = program.withFunctions(functions)
-            Image(VmAssembly(linked, functions.associate { it.name to it.entryPc }, lines, files), level, modules)
+            val labels = functions.associate { it.name to it.entryPc }
+            val assembly = VmAssembly(linked, labels, lines, files, entryFile = modules.first())
+            return Image(assembly, level, modules)
+        } catch (e: IOException) {
+            val offset = bytes.size - input.available()
+            throw IllegalArgumentException("Invalid $SYMBOLS $section at byte $offset", e)
         }
     }
 }

@@ -66,7 +66,7 @@ def source_files():
     for name in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if name:
             path = ROOT / name.decode()
-            if path.relative_to(ROOT).parts[0] in {".idea", "build"} or path.suffix == ".vmp":
+            if path.relative_to(ROOT).parts[0] in {".idea", "build"} or path.suffix.lower() in {".vmp", ".xyjar"}:
                 continue
             if name.endswith(b"/"):
                 raise ValueError(f"Nested repository: {path}")

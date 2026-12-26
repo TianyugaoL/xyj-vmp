@@ -21,7 +21,7 @@ internal class VmDebugger(private val input: () -> String?, private val output: 
         val functions = assembly.program.functions.associateBy { it.name }
         fun address(target: String): Int? {
             val pc = if (':' in target) {
-                val file = target.substringBeforeLast(':').ifEmpty { null }
+                val file = target.substringBeforeLast(':').ifEmpty { assembly.entryFile }
                 val number = target.substringAfterLast(':').toIntOrNull() ?: return null
                 assembly.sourceLines.indices.firstOrNull {
                     assembly.sourceLines[it] == number && assembly.sourceFiles.getOrNull(it) == file
