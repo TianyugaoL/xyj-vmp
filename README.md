@@ -4,6 +4,8 @@ VMP 是 Kotlin/JVM 实现的栈式虚拟机。XYJ 源码使用 `.xyj` 扩展名�
 
 多文件应用可用 `vmp compile examples/ledger/main.xyj ledger.xyjar` 打成[可执行包](docs/xyjar.md)，默认使用 `-O1`。
 
+想看 XYJ 如何和 Kotlin 工具链配合，可以用 [VMFlow](examples/vmflow/README.md) 分析字节码的可达性、查找路径、生成控制流图。
+
 ## 准备运行环境
 
 使用 JDK 17。在源码目录先执行一次 `installDist`，修改 Kotlin、Java 或打包资源后重新执行。根目录的 `vmp.bat` 会调用已安装的启动器。

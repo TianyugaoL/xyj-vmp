@@ -1,0 +1,77 @@
+import core.parser
+import core.graph
+import report
+
+fun main() {
+    val mode = if (argc() == 0) "report" else arg(0)
+    var target = -1
+    if (mode == "path" && argc() == 2 && isInt(arg(1))) {
+        target = parseInt(arg(1))
+        if (target < 0 || target % 2 != 0) {
+            println("Expected nonnegative even pc")
+            return -1
+        }
+    } else if (argc() > 1 || (mode != "report" && mode != "dot")) {
+        println("Expected report, dot or path PC")
+        return -1
+    }
+    val p = parser.create()
+    while (true) {
+        val line = readln()
+        if (line == 0) { break }
+        if (len(trim(line)) > 0) {
+            val error = parser.append(p, line)
+            if (error != "") {
+                val row = parser.size(p) + 1
+                println("instruction $row: $error")
+                return -1
+            }
+        }
+    }
+    val error = parser.validate(p)
+    if (error != "") {
+        println(error)
+        return -1
+    }
+    val g = graph.analyze(p)
+    if (mode == "path") { return report.path(p, g, target) }
+    if (mode == "dot") { report.dot(p, g) }
+    else { report.summary(p, g) }
+    return 0
+}
+
+fun test_branch_and_dead_code() {
+    val p = parser.create()
+    for (line in arrayOf("0: PUSH 1", "2: JZ 8", "4: JMP 0", "6: DROP", "8: RET")) {
+        assertEq("", parser.append(p, line))
+    }
+    assertEq("", parser.validate(p))
+    val g = graph.analyze(p)
+    assertEq(4, g.blocks)
+    assertEq(4, g.reached)
+    assertEq(0, g.live[3])
+}
+
+fun test_closure_candidates() {
+    val p = parser.create()
+    for (line in arrayOf("0: INVOKE 1", "2: RET", "4: ENTER 1", "6: RET", "8: ENTER 2", "10: RET")) {
+        assertEq("", parser.append(p, line))
+    }
+    val g = graph.analyze(p)
+    assertEq(4, g.reached)
+    assertEq(0, g.live[2])
+    assertEq(1, g.live[4])
+    assertEq(0, g.parent[4])
+    assertEq(4, g.parent[5])
+}
+
+fun test_invalid_input() {
+    val p = parser.create()
+    assert(parser.validate(p) != "")
+    assert(parser.append(p, "2: PUSH 0") != "")
+    assert(parser.append(p, "0: CALL") != "")
+    assert(parser.append(p, "0: TYPO") != "")
+    assert(parser.append(p, "0: RET 2") != "")
+    assertEq("", parser.append(p, "0: JMP 3"))
+    assert(parser.validate(p) != "")
+}

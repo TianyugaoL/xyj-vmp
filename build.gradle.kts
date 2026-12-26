@@ -17,6 +17,22 @@ tasks.jar {
     isReproducibleFileOrder = true
 }
 
+val vmflowArchive = layout.buildDirectory.file("distributions/vmflow.xyjar")
+val vmflow by tasks.registering(JavaExec::class) {
+    group = "distribution"
+    description = "Compile the XYJ control-flow analyzer"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set(application.mainClass)
+    inputs.dir("examples/vmflow").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(vmflowArchive)
+    args("compile", "examples/vmflow/main.xyj", vmflowArchive.get().asFile)
+    doFirst {
+        val output = vmflowArchive.get().asFile
+        output.parentFile.mkdirs()
+        check(!output.exists() || output.delete()) { "Cannot replace $output" }
+    }
+}
+
 val linuxTar = tasks.register<Tar>("linuxTar") {
     group = "distribution"
     description = "Package the Unix launcher, runtime jars, examples and documentation"
@@ -35,6 +51,7 @@ val linuxTar = tasks.register<Tar>("linuxTar") {
         }
         into("lib") { from(tasks.jar, configurations.runtimeClasspath) }
         from("examples") { into("examples") }
+        from(vmflow) { into("examples/vmflow") }
         from("README.md")
         from("docs") {
             into("docs")

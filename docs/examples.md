@@ -48,4 +48,4 @@ vmp run --verify optimized.vmp
 
 ## 继续练习多文件导入
 
-[Ledger 账本](../examples/ledger/README.md) 演示从入口目录加载模块和从 CSV 读取数据。在示例目录的上一级执行 `vmp test --check-heap examples`，应看到 `Tests: passed=7 failed=0 errors=0`。其中 4 项来自成绩统计，3 项来自账本。
+[Ledger 账本](../examples/ledger/README.md) 演示从入口目录加载模块和从 CSV 读取数据。[VMFlow](../examples/vmflow/README.md) 分析 Kotlin 反汇编器的输出。在示例目录的上一级执行 `vmp test --check-heap examples`，应看到 `Tests: passed=10 failed=0 errors=0`。其中 4 项来自成绩统计，3 项来自账本，3 项来自 VMFlow。

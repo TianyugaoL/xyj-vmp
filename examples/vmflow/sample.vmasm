@@ -1,0 +1,9 @@
+PUSH 4
+loop:
+DUP
+JZ done
+SUBI 1
+JMP loop
+PUSH 99
+done:
+RET

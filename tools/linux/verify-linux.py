@@ -28,6 +28,8 @@ def check_archive(archive):
     required = scripts | {
         "vmp/README.md", "vmp/docs/README.md", "vmp/examples/main.xyj",
         "vmp/examples/ledger/main.xyj", "vmp/examples/ledger/transactions.csv",
+        "vmp/examples/vmflow/main.xyj", "vmp/examples/vmflow/vmflow.xyjar",
+        "vmp/examples/vmflow/sample.vmasm",
         "vmp/tools/BENCHMARK.md", "vmp/tools/benchJava/MethodBench.java",
         "vmp/tools/benchJava/VmpBench.java", "vmp/tools/benchJava/RuntimeBench.java",
     }
@@ -197,8 +199,8 @@ def verify_editor(vm, work, run):
 
 
 def verify(root, work, d8):
-    def run(*args, status=0, diagnostic=None):
-        result = subprocess.run(args, cwd=work, input="", capture_output=True, encoding="utf-8", timeout=120)
+    def run(*args, status=0, diagnostic=None, stdin=""):
+        result = subprocess.run(args, cwd=work, input=stdin, capture_output=True, encoding="utf-8", timeout=120)
         require(result.returncode == status and (not diagnostic or diagnostic in result.stderr),
                 f"Unexpected result for {args} (exit {result.returncode})\n{result.stdout}\n{result.stderr}")
         return result.stdout.splitlines()
@@ -207,9 +209,13 @@ def verify(root, work, d8):
     examples = root / "examples"
     smoke = run(root / "smoke-linux.sh")
     require(smoke and smoke[-1] == "VMP smoke test passed", smoke)
+    flow = examples / "vmflow"
+    listing = run(vm, "disassemble", flow / "sample.vmasm")
+    analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
+    require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
-        require(results and results[-1] == "Tests: passed=7 failed=0 errors=0", results)
+        require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
         ledger = examples / "ledger"
         report = run(vm, "run", level, "--quiet", "--verify", "--input", ledger / "transactions.csv",
                      ledger / "main.xyj", "--", "2026-05")

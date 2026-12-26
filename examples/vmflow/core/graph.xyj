@@ -1,0 +1,61 @@
+import core.parser.Program
+import core.parser.size
+import core.parser.kind
+import core.parser.operand
+
+class Graph(val block: Array, val live: Array, val queue: Array, val parent: Array, var blocks: Int, var reached: Int)
+
+private fun visit(g: Graph, i: Int, fromPcIndex: Int) {
+    if (i < len(g.live) && g.live[i] == 0) {
+        g.live[i] = 1
+        g.parent[i] = fromPcIndex
+        g.reached = g.reached + 1
+        dequePushBack(g.queue, i)
+    }
+}
+
+fun analyze(p: Program): Graph {
+    val n = size(p)
+    val g = Graph(alloc(n), alloc(n), dequeNew(16), alloc(n), 0, 0)
+    val entries = mapNew()
+    val next = alloc(n)
+    g.block[0] = 1
+    for (i in 0 until n) {
+        val k = kind(p, i)
+        val arg = operand(p, i)
+        if (k in 3..5) { g.block[arg / 2] = 1 }
+        if (k in 3..7 && i + 1 < n) { g.block[i + 1] = 1 }
+        if (k == 8) {
+            g.block[i] = 1
+            next[i] = mapGet(entries, arg, -1)
+            mapPut(entries, arg, i)
+        }
+    }
+    var start = 0
+    for (i in 0 until n) {
+        if (g.block[i] == 1) {
+            start = i
+            g.blocks = g.blocks + 1
+        }
+        g.block[i] = start
+    }
+
+    // A closure carries one environment argument. Expand each arity only once.
+    visit(g, 0, -1)
+    while (dequeSize(g.queue) > 0) {
+        val i = dequePopFront(g.queue)
+        val k = kind(p, i)
+        if (k in 3..5) { visit(g, operand(p, i) / 2, i) }
+        if (k == 6) {
+            val slots = operand(p, i) + 1
+            var j = mapGet(entries, slots, -1)
+            while (j >= 0) {
+                visit(g, j, i)
+                j = next[j]
+            }
+            mapPut(entries, slots, -1)
+        }
+        if (k != 3 && k != 7) { visit(g, i + 1, i) }
+    }
+    return g
+}

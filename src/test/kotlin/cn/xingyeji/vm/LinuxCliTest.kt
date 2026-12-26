@@ -2,6 +2,7 @@ package cn.xingyeji.vm
 
 import cn.xingyeji.vmp.cli.VmCli
 import cn.xingyeji.vmp.vm.model.VmArchive
+import cn.xingyeji.vmp.vm.model.VmCode
 import java.util.HexFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -53,6 +54,34 @@ class LinuxCliTest {
                     }
                 }
                 assertFailsWith<IllegalArgumentException> { invoke("run", bad.path) }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun vmflowConsumesKotlinDisassemblyAndRecognizesEveryOpcode() {
+        val dir = createTempDirectory("vmflow").toFile()
+        try {
+            val sample = invoke("disassemble", "examples/vmflow/sample.vmasm").single()
+            val catalog = VmCode.entries.mapIndexed { i, op ->
+                (2 * i).toString() + ": $op" + if (op.hasOperand) " 0" else ""
+            }.joinToString("\n")
+            for (level in listOf("-O0", "-O1")) {
+                val app = dir.resolve("flow$level.xyjar").path
+                invoke("compile", level, "examples/vmflow/main.xyj", app)
+                fun analyze(input: String, vararg options: String) =
+                    invoke("run", "--quiet", app, "--", *options, stdin = input)
+                assertContains(analyze(catalog).first(), "instructions=" + VmCode.entries.size)
+                val report = analyze(sample)
+                assertEquals("instructions=7 blocks=5 reachable=6 unreachable=1", report.first())
+                assertEquals("unreachable pc=10..10", report.last())
+                assertContains(analyze(sample, "dot"), "  b6 -> b2 [label=JMP];")
+                assertEquals(
+                    listOf("target=12 edges=3", "0: PUSH", "2: DUP", "4: JZ", "12: RET"),
+                    analyze(sample, "path", "12")
+                )
+                assertEquals(listOf("invalid target 6 at pc 0"), analyze("0: JMP 6"))
             }
         } finally {
             dir.deleteRecursively()
