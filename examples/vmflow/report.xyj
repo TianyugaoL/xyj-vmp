@@ -1,3 +1,7 @@
+import core.catalog
+import core.parser.hasTarget
+import core.parser.fallsThrough
+import core.parser.isJump
 import core.parser.Program
 import core.parser.size
 import core.parser.kind
@@ -23,12 +27,12 @@ fun summary(p: Program, g: Graph) {
             common = op
         }
         val k = kind(p, i)
-        if (k == 3 || k == 4) {
+        if (isJump(k)) {
             branches++
             if (operand(p, i) <= 2 * i) { backwards++ }
         }
-        if (k == 5) { calls++ }
-        if (k == 6) { indirect++ }
+        if (k == catalog.CALL) { calls++ }
+        if (k == catalog.INVOKE_ARITY) { indirect++ }
     }
     val blocks = g.blocks
     val reached = g.reached
@@ -79,13 +83,13 @@ fun dot(p: Program, g: Graph) {
     val n = size(p)
     val used = mapNew()
     for (i in 0 until n) {
-        if (kind(p, i) == 6) { mapPut(used, operand(p, i), 1) }
+        if (kind(p, i) == catalog.INVOKE_ARITY) { mapPut(used, operand(p, i), 1) }
     }
     println("digraph VMFlow {")
     for (i in 0 until n) {
         val start = g.block[i] * 2
         val k = kind(p, i)
-        if (k == 8 && mapHas(used, operand(p, i) - 1)) {
+        if (k == catalog.ENTER_ARITY && mapHas(used, operand(p, i) - 1)) {
             val arity = operand(p, i) - 1
             println("  invoke$arity -> b$start [style=dotted];")
         }
@@ -94,15 +98,15 @@ fun dot(p: Program, g: Graph) {
             val op = opcode(p, i)
             val color = if (g.live[i] == 1) "black" else "gray"
             println("  b$start [label=\"pc $start..$end $op\",color=$color];")
-            if (k in 3..5) {
+            if (hasTarget(k)) {
                 val target = operand(p, i)
                 println("  b$start -> b$target [label=$op];")
             }
-            if (k == 6) {
+            if (k == catalog.INVOKE_ARITY) {
                 val args = operand(p, i)
                 println("  b$start -> invoke$args [style=dotted];")
             }
-            if (k != 3 && k != 7 && i + 1 < n) {
+            if (fallsThrough(k) && i + 1 < n) {
                 val successor = end + 2
                 println("  b$start -> b$successor [label=next];")
             }

@@ -1,23 +1,13 @@
-// 1 plain, 2 immediate, 3 jump, 4 branch, 5 call, 6 invoke, 7 return, 8 enter.
+import core.catalog
+
 class Program(val ops: Array, val kinds: Array, val args: Array, val catalog: Array)
 
-private fun register(table: Array, names: String, kind: Int) {
-    val words: Array<String> = split(names, ' ')
-    for (word in words) { mapPut(table, word, kind) }
-}
+fun create() = Program(dequeNew(64), dequeNew(64), dequeNew(64), catalog.create())
 
-fun create() {
-    val table = textMapNew()
-    register(table, "ADD MUL SUB DIV MOD AND OR XOR NOT SHL SHR USHR EQ NE LT LE GT GE ALLOC FREE LEN AGET ASET READLN WRITELN PRINT DUP DUP2 DROP ASSERT ARGC ARG ASSERT_EQ ASSERT_NE ASSERT_ARRAY_EQ POP2 SWAP DUP_X1 DUP_X2 DUP2_X1 DUP2_X2 NEG I2B I2C I2S I2F F2I FNEG FADD FSUB FMUL FDIV FREM FCMPL FCMPG MANAGE CONCAT TEXT_EQ LBOX LADD LSUB LMUL LDIV LREM LNEG LCMP I2L L2I L2F F2L LPRINT FPRINT LAND LOR LXOR LSHL LSHR LUSHR LNOT I2TEXT B2TEXT L2TEXT F2TEXT", 1)
-    register(table, "PUSH LOAD STORE GLOAD GSTORE FRAME CLEAR GETFIELD SETFIELD INC DEC ADDI SUBI MULI", 2)
-    register(table, "JMP", 3)
-    register(table, "JZ JNZ JEQ JNE JLT JLE JGT JGE", 4)
-    register(table, "CALL", 5)
-    register(table, "INVOKE", 6)
-    register(table, "RET", 7)
-    register(table, "ENTER", 8)
-    return Program(dequeNew(64), dequeNew(64), dequeNew(64), table)
-}
+fun isJump(k: Int) = k == catalog.JUMP || k == catalog.BRANCH
+fun hasTarget(k: Int) = isJump(k) || k == catalog.CALL
+fun fallsThrough(k: Int) = k != catalog.JUMP && k != catalog.RETURN
+fun endsBlock(k: Int) = hasTarget(k) || k == catalog.INVOKE_ARITY || k == catalog.RETURN
 
 fun size(p: Program): Int = dequeSize(p.ops)
 fun kind(p: Program, i: Int): Int = dequeGet(p.kinds, i)
@@ -32,12 +22,12 @@ fun append(p: Program, line: String): String {
     val k = mapGet(p.catalog, op, 0)
     if (k == 0) { return "unknown opcode $op" }
     var value = 0
-    if (k == 1 || k == 7) {
+    if (k == catalog.NONE || k == catalog.RETURN) {
         if (len(fields) != 2) { return "unexpected operand for $op" }
     } else {
         if (len(fields) != 3 || !isInt(fields[2])) { return "expected integer operand for $op" }
         value = parseInt(fields[2])
-        if ((k == 6 || k == 8) && value < 0) { return "negative arity" }
+        if (!catalog.validOperand(k, value)) { return "invalid operand $value for $op" }
     }
     dequePushBack(p.ops, op)
     dequePushBack(p.kinds, k)
@@ -50,7 +40,7 @@ fun validate(p: Program): String {
     if (n == 0) { return "empty listing" }
     for (i in 0 until n) {
         val k = kind(p, i)
-        if (k in 3..5) {
+        if (hasTarget(k)) {
             val target = operand(p, i)
             if (target < 0 || target % 2 != 0 || target / 2 >= n) {
                 val pc = i * 2

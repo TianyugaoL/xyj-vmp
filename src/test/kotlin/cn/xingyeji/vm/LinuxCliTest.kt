@@ -118,6 +118,12 @@ class LinuxCliTest {
                 fun analyze(input: String, vararg options: String) =
                     invoke("run", "--quiet", app, "--", *options, stdin = input)
                 assertContains(analyze(catalog).first(), "instructions=" + VmCode.entries.size)
+                assertEquals(listOf("instruction 1: invalid operand -1 for LOAD"), analyze("0: LOAD -1"))
+                val boundaries = listOf(
+                    "FRAME 256", "CLEAR 256", "INVOKE 255", "GLOAD 255", "GSTORE 255",
+                    "PUSH -2147483648", "ADDI -1", "LOAD 2147483647", "RET"
+                ).mapIndexed { i, op -> (2 * i).toString() + ": $op" }.joinToString("\n")
+                assertContains(analyze(boundaries).first(), "instructions=9")
                 val report = analyze(sample)
                 assertEquals("instructions=7 blocks=5 reachable=6 unreachable=1", report.first())
                 assertEquals("unreachable pc=10..10", report.last())

@@ -43,6 +43,10 @@ bin/vmp test --check-heap examples/vmflow/main.xyj
 ## 分析规则
 
 - [入口](main.xyj) 接受默认的 `report`、`path PC` 或 `dot`。使用普通 `disassemble`，不要传 `--bytes`。输入从 pc 0 开始，每条占两个字，字段之间一个空格。出错时打印原因并返回 VM 值 -1。`--quiet` 隐藏这个返回值。
-- [解析器](core/parser.xyj) 用字符串映射区分操作码和操作数，检查地址连续性、整数格式和直接目标范围。完整栈检查请用 `vmp verify`。
+- [解析器](core/parser.xyj) 使用[操作码表](core/catalog.xyj)检查指令名称、操作数个数、整数格式、索引和参数数量边界。读取完整清单后检查跳转目标和地址对齐。完整栈检查请用 `vmp verify`。
 - [控制流分析](core/graph.xyj) 使用队列广度优先遍历，第一次到达时记录前驱。直接调用同时保留被调入口和返回后的下一条指令。间接调用按参数数目加一个闭包环境槽匹配所有候选 ENTER。每组候选只展开一次。
 - [报告](report.xyj) 按整份清单统计静态频次和向低地址或自身跳转的分支。条件跳转保留两条边，不求解条件值。路径按指令边数最短，可能包含实际运行中不会走到的分支。频次不代表运行时耗时。
+
+## 更新指令表
+
+在源码仓库修改 Kotlin 的 `VmCode` 后，运行 `.\gradlew.bat updateVmflowCatalog --max-workers=1` 重新生成 `core/catalog.xyj`，Linux 下使用 `sh gradlew updateVmflowCatalog --max-workers=1`。将生成文件随指令定义一起提交。测试会比较生成结果与仓库内容。新增控制流指令时还需核对解析器中的边和基本块规则。

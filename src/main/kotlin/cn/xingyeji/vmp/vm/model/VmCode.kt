@@ -234,25 +234,44 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     internal val isConditionalBranch get() = this == JZ || this == JNZ || isComparisonBranch
     internal val isBranch get() = this == JMP || isConditionalBranch || this == CALL
 
+    internal enum class Operand(val range: IntRange? = null) {
+        NONE, SIGNED, TARGET,
+        LOCAL(0..Int.MAX_VALUE), FIELD(0..Int.MAX_VALUE), SLOTS(0..LOCAL_LIMIT),
+        INVOKE_ARITY(0 until LOCAL_LIMIT), ENTER_ARITY(0..Int.MAX_VALUE), GLOBAL(0 until GLOBAL_COUNT)
+    }
+
+    internal val operandKind: Operand
+        get() = when {
+            !hasOperand -> Operand.NONE
+            hasSignedOperand -> Operand.SIGNED
+            isBranch -> Operand.TARGET
+            readsLocal || this == STORE -> Operand.LOCAL
+            this == GETFIELD || this == SETFIELD -> Operand.FIELD
+            this == FRAME || this == CLEAR -> Operand.SLOTS
+            this == INVOKE -> Operand.INVOKE_ARITY
+            this == ENTER -> Operand.ENTER_ARITY
+            this == GLOAD || this == GSTORE -> Operand.GLOBAL
+            else -> error("Missing operand rule for $this")
+        }
+
     internal fun checkOperand(operand: Int, pc: Int, size: Int) {
-        if (isBranch) {
+        val kind = operandKind
+        if (kind == Operand.TARGET) {
             require(operand in 0 until size && operand % 2 == 0) {
                 "$this at pc=$pc: invalid target $operand (code size $size)"
             }
         }
-        if (readsLocal || this == STORE) require(operand >= 0) {
-            "$this at pc=$pc: negative local index $operand"
-        }
-        if (this == GETFIELD || this == SETFIELD) require(operand >= 0) {
-            "$this at pc=$pc: negative field index $operand"
-        }
-        if (this == FRAME || this == CLEAR) require(operand in 0..LOCAL_LIMIT) {
-            "$this at pc=$pc: invalid local count $operand"
-        }
-        if (this == INVOKE) require(operand in 0 until LOCAL_LIMIT) { "Invalid INVOKE arity $operand" }
-        if (this == ENTER) require(operand >= 0) { "ENTER at pc=$pc: negative argument count $operand" }
-        if (this == GLOAD || this == GSTORE) require(operand in 0 until GLOBAL_COUNT) {
-            "$this at pc=$pc: invalid global index $operand"
+        val range = kind.range ?: return
+        require(operand in range) {
+            when (kind) {
+                Operand.LOCAL -> "$this at pc=$pc: negative local index $operand"
+                Operand.FIELD -> "$this at pc=$pc: negative field index $operand"
+                Operand.SLOTS -> "$this at pc=$pc: invalid local count $operand"
+                Operand.INVOKE_ARITY -> "Invalid INVOKE arity $operand"
+                Operand.ENTER_ARITY -> "ENTER at pc=$pc: negative argument count $operand"
+                Operand.GLOBAL -> "$this at pc=$pc: invalid global index $operand"
+                else -> "Invalid $this operand $operand"
+            }
         }
     }
 

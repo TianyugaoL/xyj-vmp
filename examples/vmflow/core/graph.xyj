@@ -1,3 +1,7 @@
+import core.catalog
+import core.parser.hasTarget
+import core.parser.fallsThrough
+import core.parser.endsBlock
 import core.parser.Program
 import core.parser.size
 import core.parser.kind
@@ -23,9 +27,9 @@ fun analyze(p: Program): Graph {
     for (i in 0 until n) {
         val k = kind(p, i)
         val arg = operand(p, i)
-        if (k in 3..5) { g.block[arg / 2] = 1 }
-        if (k in 3..7 && i + 1 < n) { g.block[i + 1] = 1 }
-        if (k == 8) {
+        if (hasTarget(k)) { g.block[arg / 2] = 1 }
+        if (endsBlock(k) && i + 1 < n) { g.block[i + 1] = 1 }
+        if (k == catalog.ENTER_ARITY) {
             g.block[i] = 1
             next[i] = mapGet(entries, arg, -1)
             mapPut(entries, arg, i)
@@ -45,8 +49,8 @@ fun analyze(p: Program): Graph {
     while (dequeSize(g.queue) > 0) {
         val i = dequePopFront(g.queue)
         val k = kind(p, i)
-        if (k in 3..5) { visit(g, operand(p, i) / 2, i) }
-        if (k == 6) {
+        if (hasTarget(k)) { visit(g, operand(p, i) / 2, i) }
+        if (k == catalog.INVOKE_ARITY) {
             val slots = operand(p, i) + 1
             var j = mapGet(entries, slots, -1)
             while (j >= 0) {
@@ -55,7 +59,7 @@ fun analyze(p: Program): Graph {
             }
             mapPut(entries, slots, -1)
         }
-        if (k != 3 && k != 7) { visit(g, i + 1, i) }
+        if (fallsThrough(k)) { visit(g, i + 1, i) }
     }
     return g
 }

@@ -72,6 +72,11 @@ fun test_invalid_input() {
     assert(parser.append(p, "0: CALL") != "")
     assert(parser.append(p, "0: TYPO") != "")
     assert(parser.append(p, "0: RET 2") != "")
+    for (line in arrayOf("0: LOAD -1", "0: STORE -1", "0: INC -1", "0: DEC -1",
+        "0: GETFIELD -1", "0: SETFIELD -1", "0: FRAME 257", "0: CLEAR -1",
+        "0: INVOKE 256", "0: ENTER -1", "0: GLOAD 256", "0: GSTORE -1")) {
+        assert(parser.append(p, line) != "")
+    }
     assertEq("", parser.append(p, "0: JMP 3"))
     assert(parser.validate(p) != "")
 }

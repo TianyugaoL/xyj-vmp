@@ -124,6 +124,13 @@ tasks.compileTestJava {
     source("src/test/fixtures/Score.java", "src/test/fixtures/Functions.java")
 }
 
+tasks.register<JavaExec>("updateVmflowCatalog") {
+    group = "development"
+    description = "Regenerate the checked-in XYJ opcode catalog from VmCode"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("cn.xingyeji.vm.VmFlowCatalogTestKt")
+}
+
 tasks.test {
     inputs.dir("src/test/fixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir("examples").withPathSensitivity(PathSensitivity.RELATIVE)
