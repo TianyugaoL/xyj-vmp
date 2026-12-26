@@ -15,7 +15,8 @@ vmp run --stats examples/main.xyj
 Main.kt → VmCli
            ├─ .xyj   → VmsSource → VmCompiler → VmsEmitter ─┐
            ├─ .vmasm → VmAssembler ─────────────────────────┤
-           └─ .vmp   → VmProgram.fromByteArray ─────────────┘
+           ├─ .vmp   → VmProgram.fromByteArray ─────────────┤
+           └─ .xyjar → VmArchive.read ──────────────────────┘
                                  ↓
                        VmAssembly 中的 VmProgram
                                  ├─ verify → VmStackVerifier
@@ -23,7 +24,7 @@ Main.kt → VmCli
                                  └─ debug  → VmDebugger ↔ VmSession
 ```
 
-`VmProgram` 封装可执行指令。`VmAssembly` 还可以携带标签、源码位置和变量作用域。直接加载二进制文件时，CLI 创建的包装对象没有原始源码行，因此源码覆盖率需要从源码入口运行。调试时看到的 `pc` 是逻辑字地址，每条指令占两个字，和压缩文件中的字节偏移不同。
+`VmProgram` 封装可执行指令。`VmAssembly` 还可以携带标签、源码位置和变量作用域。裸 `.vmp` 缺少源码行号，[可执行包](xyjar.md) 保留行号和函数信息，可直接统计覆盖率。调试时看到的 `pc` 是逻辑字地址，每条指令占两个字，和压缩文件中的字节偏移不同。
 
 ## 各模块负责什么
 

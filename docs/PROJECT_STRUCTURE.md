@@ -44,6 +44,7 @@ src/main/kotlin/cn/xingyeji/vmp/
     ├── model/
     │   ├── VmCode.kt               Op 操作码常量与 VmCode 枚举
     │   ├── VmProgram.kt            字节码容器、校验与 VMP 二进制格式
+    │   ├── VmArchive.kt            XYJ 可执行包、入口清单、函数表和行号表
     │   ├── VmReturnFlow.kt         追踪直接调用的返回路径和受影响的调用点
     │   ├── VmReferenceState.kt     操作数栈与局部槽的引用检查、分支合并和栈重排
     │   ├── VmStackVerifier.kt      可达控制流、单帧栈高度和调用约定验证

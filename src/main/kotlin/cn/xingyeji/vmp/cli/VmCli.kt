@@ -9,6 +9,7 @@ import cn.xingyeji.vmp.vm.compiler.VmCompiler
 import cn.xingyeji.vmp.vm.source.isXyjPath
 import cn.xingyeji.vmp.vm.source.VmsLibrary
 import cn.xingyeji.vmp.vm.source.VmsPackages
+import cn.xingyeji.vmp.vm.model.VmArchive
 import cn.xingyeji.vmp.vm.model.VmAssembly
 import cn.xingyeji.vmp.vm.model.VmProgram
 import cn.xingyeji.vmp.vm.runtime.VmSession
@@ -33,13 +34,13 @@ internal class VmCli(
         vmp stdlib --defaults             List functions available without imports
         vmp stdlib --find NAME             Search function names across bundled modules
         vmp assemble <source.vmasm|-> <output.vmp>
-        vmp compile [-O0|-O1] <source.xyj|-> <output.vmp>
+        vmp compile [-O0|-O1] <source.xyj|-> <output.vmp|app.xyjar>  Default -O1
         vmp check [-O0|-O1] <file|-> ...   Validate without running (- reads XYJ)
         vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
         --locals       Also check local slot bounds assuming no integer arguments
         --assigned     Include --locals and require arguments or stores before local reads
         --refs         Include --locals and reject definite scalars used as heap references
-        vmp inspect <file.vmp>             Show encoded sizes and opcode counts without running
+        vmp inspect <file.vmp|app.xyjar>   Show encoded sizes and opcode counts without running
         vmp protect <input> <output> 'pkg.Class#method(II)I' ...   Virtualize static methods and lambda bodies in a JAR or DEX
         vmp protect list <input> [pkg.Class]   Show compatible methods and reasons for skipping others
         vmp protect --help                Show all DEX/JAR protection commands
@@ -48,7 +49,7 @@ internal class VmCli(
         vmp test [options] <file.xyj|dir|-> ...   Run test_* functions (directories searched recursively)
         vmp run [options] <file|-> [integers...] [-- text arguments...]
         vmp debug [options] <file> [integers...] [-- text arguments...]
-        VM files: .xyj, .vmasm or .vmp. Check also accepts .dex and .jar.
+        VM files: .xyj, .vmasm, .vmp or .xyjar. Check also accepts .dex and .jar.
         Use - for assembly text from stdin (XYJ source for compile/check).
         Default: unlimited steps, on-demand stack and frames, JVM-sized heap.
         --sandbox      Apply VM resource limits only (no process isolation).
@@ -169,10 +170,14 @@ internal class VmCli(
                     "Expected a .$extension input or -, got '$source'.$hint"
                 }
                 val target = File(cleanedArgs[first + 1])
-                require(target.extension.equals("vmp", true)) { "Expected a .vmp output file, got '$target'" }
+                val archive = command == "compile" && target.extension.equals("xyjar", true)
+                require(archive || target.extension.equals("vmp", true)) { "Expected a .vmp output file, got '$target'" }
                 val targetPath = target.toPath().toAbsolutePath()
                 require(!Files.exists(targetPath)) { "Output already exists: $target" }
-                val bytes = load(source, extension, level).program.toByteArray()
+                val compiled = load(source, extension, level)
+                val bytes = if (archive) {
+                    VmArchive.encode(compiled, if (source == "-") "main.xyj" else File(source).name, level ?: "-O1")
+                } else compiled.program.toByteArray()
                 val temp = Files.createTempFile(targetPath.parent, ".vmp-", ".tmp")
                 try {
                     Files.write(temp, bytes)
@@ -197,8 +202,16 @@ internal class VmCli(
                 output(load(path, level = optimization).verifyStackReport(path, locals, assigned, refs))
             }
             "inspect" -> {
-                require(cleanedArgs.size == 2 && File(cleanedArgs[1]).extension.equals("vmp", true)) { "Usage: vmp inspect <file.vmp>" }
-                VmProgram.inspect(VmProgram.readFile(File(cleanedArgs[1]))).report(output)
+                require(cleanedArgs.size == 2 && File(cleanedArgs[1]).extension.lowercase() in setOf("vmp", "xyjar")) {
+                    "Usage: vmp inspect <file.vmp> or <app.xyjar>"
+                }
+                val file = File(cleanedArgs[1])
+                if (file.extension.equals("xyjar", true)) {
+                    val image = VmArchive.read(file)
+                    output("XYJ v1 entry=main optimization=${image.level} functions=${image.assembly.program.functions.size}")
+                    image.modules.forEach { output("module $it") }
+                    VmProgram.inspect(image.assembly.program.toByteArray()).report(output)
+                } else VmProgram.inspect(VmProgram.readFile(file)).report(output)
             }
             "protect" -> {
                 if (cleanedArgs.getOrNull(1) == "check") checkFiles(cleanedArgs.drop(2), artifactsOnly = true, diag = diag)
@@ -288,6 +301,9 @@ internal class VmCli(
                 val assembly = VmAssembler().assembleWithSource(text)
                 if (debug) assembly.copy(sources = mapOf(null to text)) else assembly
             }
+            "xyjar" -> if (sandbox) {
+                VmArchive.read(file, VmOptions.SANDBOX_FILE_BYTES, VmOptions.SANDBOX_DECODED_WORDS).assembly
+            } else VmArchive.read(file).assembly
             "vmp" -> {
                 val bytes = if (sandbox) {
                     VmProgram.readFile(file, VmOptions.SANDBOX_FILE_BYTES, VmOptions.SANDBOX_DECODED_WORDS)
@@ -296,7 +312,7 @@ internal class VmCli(
                 }
                 VmAssembly(VmProgram.fromByteArray(bytes), emptyMap(), emptyList())
             }
-            else -> throw IllegalArgumentException("Expected .xyj, .vmasm or .vmp input")
+            else -> throw IllegalArgumentException("Expected .xyj, .vmasm or .vmp input, or an .xyjar archive")
         }
     }
 

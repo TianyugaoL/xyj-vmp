@@ -1,11 +1,64 @@
 package cn.xingyeji.vm
 
 import cn.xingyeji.vmp.cli.VmCli
+import cn.xingyeji.vmp.vm.model.VmArchive
 import java.util.HexFormat
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class LinuxCliTest {
+    @Test fun linkedArchiveRunsWithoutSourcesAndDefaultsToOptimizedCode() {
+        val dir = createTempDirectory("xyjar").toFile()
+        try {
+            val entry = dir.resolve("app.xyj")
+            val lib = dir.resolve("math.xyj")
+            lib.writeText("fun add(n: Int): Int { return n + 5 }")
+            entry.writeText("import math\nfun main() { return math.add(37) }")
+            for (suffix in listOf("xyjar", "vmp")) {
+                val default = dir.resolve("default.$suffix")
+                val explicit = dir.resolve("explicit.$suffix")
+                invoke("compile", entry.path, default.path)
+                invoke("compile", "-O1", entry.path, explicit.path)
+                assertContentEquals(explicit.readBytes(), default.readBytes())
+                assertContains(invoke("disassemble", default.path).single(), "ADDI 5")
+            }
+            val plain = dir.resolve("plain.xyjar")
+            invoke("compile", "-O0", entry.path, plain.path)
+            assertTrue(entry.delete() && lib.delete())
+            val file = dir.resolve("default.xyjar")
+            for (app in listOf(file, plain)) {
+                val info = invoke("inspect", app.path)
+                assertContains(info.first(), if (app == plain) "-O0" else "-O1")
+                assertContains(info, "module math.xyj")
+                assertContains(invoke("disassemble", "--bytes", app.path).single(), "add")
+                invoke("verify", app.path)
+                assertEquals(listOf("42"), invoke("run", "--sandbox", app.path))
+            }
+            assertFailsWith<IllegalArgumentException> { VmArchive.read(file, maxWords = 1) }
+            assertFailsWith<IllegalArgumentException> { VmArchive.read(file, maxBytes = 1) }
+            for (member in listOf("META-INF/MANIFEST.MF", "classes/main.sym", "classes/main.vmp")) {
+                val bad = dir.resolve("bad.xyjar")
+                ZipFile(file).use { zip ->
+                    ZipOutputStream(bad.outputStream()).use { out ->
+                        for (item in zip.entries()) {
+                            val bytes = zip.getInputStream(item).use { it.readBytes() }
+                            if (item.name == member) bytes[0] = 0x55
+                            out.putNextEntry(ZipEntry(item.name))
+                            out.write(bytes)
+                            out.closeEntry()
+                        }
+                    }
+                }
+                assertFailsWith<IllegalArgumentException> { invoke("run", bad.path) }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private val source = "src/test/fixtures/recursive-sum.vmasm"
     private val reverse = "src/test/fixtures/reverse.vmasm"
 
