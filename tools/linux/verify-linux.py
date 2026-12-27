@@ -198,6 +198,42 @@ def verify_editor(vm, work, run):
     print("PASS local package checksums, formatter idempotence and LSP stdio session")
 
 
+def verify_compatibility(vm, work, run):
+    # Independent golden bytes from BytecodeTest: PUSH -1, PUSH 64, ADD, RET.
+    images = [
+        "564d500000000001000000083843884500000003ffffffff000000030000004000000001000000000000000000000000",
+        "564d50000000000200000008d5f881db03010380010100",
+        "564d5000000000030000000811dc2a11d00380010100",
+    ]
+    for version, image in enumerate(images, 1):
+        binary = work / f"兼容 v{version}.vmp"
+        binary.write_bytes(bytes.fromhex(image))
+        for mode in ([], ["--sandbox"]):
+            require(run(vm, "run", *mode, binary) == ["63"], f"Bad v{version} result")
+    future = work / "future.vmp"
+    future.write_bytes(bytes.fromhex(images[-1].replace("00000003", "00000004", 1)))
+    run(vm, "run", future, status=1, diagnostic="Unsupported VMP version")
+
+    source = Path(__file__).resolve().parents[2] / "src/test/fixtures/recursive-sum.vmasm"
+    for heap in ("32m", "128m"):
+        env = dict(os.environ, JAVA_OPTS=f"-Xmx{heap}")
+        for mode in ([], ["--sandbox"]):
+            args = [vm, "run", "--diagnostics=jsonl", *mode]
+            result = subprocess.run([*args, source, "10000"], env=env, cwd=work, timeout=30,
+                                    capture_output=True, encoding="utf-8")
+            if mode:
+                require(result.returncode == 1 and not result.stdout, result.stderr)
+                fault = json.loads(result.stderr)
+                require(fault["resource"] == "callDepth" and fault["limit"] == fault["used"] == 8192
+                        and fault["source"] == "sandbox" and fault["requested"] == 1, fault)
+            else:
+                require(result.returncode == 0 and result.stdout.strip() == "50005000", result.stderr)
+        override = subprocess.check_output([vm, "run", "--sandbox", "--max-depth=10001", source, "10000"],
+                                           env=env, cwd=work, timeout=30, encoding="utf-8")
+        require(override.strip() == "50005000", override)
+    print("PASS v1/v2/v3, unsupported version, ordinary/sandbox/override at 32 and 128 MiB")
+
+
 def verify(root, work, d8):
     def run(*args, status=0, diagnostic=None, stdin=""):
         result = subprocess.run(args, cwd=work, input=stdin, capture_output=True, encoding="utf-8", timeout=120)
@@ -207,6 +243,7 @@ def verify(root, work, d8):
 
     vm = root / "bin/vmp"
     examples = root / "examples"
+    verify_compatibility(vm, work, run)
     smoke = run(root / "smoke-linux.sh")
     require(smoke and smoke[-1] == "VMP smoke test passed", smoke)
     flow = examples / "vmflow"

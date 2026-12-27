@@ -5,6 +5,7 @@ VMP 是一个 Kotlin/JVM 实现的整数栈式虚拟机，支持 XYJ 高级源�
 ## 文档导航
 
 - [XYJ 可执行包与二进制布局](xyjar.md)
+- [Linux 候选包与迁移](release.md)
 
 | 文档 | 内容 |
 | --- | --- |
