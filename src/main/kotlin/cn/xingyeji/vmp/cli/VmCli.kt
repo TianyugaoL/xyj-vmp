@@ -39,7 +39,7 @@ internal class VmCli(
         vmp assemble <source.vmasm|-> <output.vmp>
         vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>  Default -O1
         vmp check [-O0|-O1] <file|-> ...   Validate without running (- reads XYJ)
-        vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
+        vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
         --locals       Also check local slot bounds assuming no integer arguments
         --assigned     Include --locals and require arguments or stores before local reads
         --refs         Include --locals and reject definite scalars used as heap references
@@ -63,6 +63,7 @@ internal class VmCli(
         --input FILE   Read program data from a UTF-8 file instead of stdin
         --output FILE  Write program output to a new UTF-8 file (result and debugger stay on stdout)
         --quiet        Hide the final return value (run only)
+        --args N       Verify with N integer entry arguments, enabling local checks (verify only)
         --verify       Require stack verification before opening program I/O (run only)
         --verify-locals  Verify stack and local slot bounds using the supplied integers (run only)
         --verify-assigned  Also reject local reads relying on implicit zero initialization (run only)
@@ -230,15 +231,25 @@ internal class VmCli(
             "verify" -> {
                 val args = cleanedArgs.drop(1).toMutableList()
                 val path = args.removeLastOrNull()
+                val at = args.indexOfFirst { it == "--args" || it.startsWith("--args=") }
+                val count = if (at < 0) null else {
+                    val option = args.removeAt(at)
+                    val value = if (option == "--args") {
+                        if (at < args.size) args.removeAt(at) else ""
+                    } else option.substringAfter('=')
+                    requireNotNull(value.toIntOrNull()?.takeIf { it >= 0 }) {
+                        "--args requires a nonnegative integer"
+                    }
+                }
                 val locals = args.remove("--locals")
                 val assigned = args.remove("--assigned")
                 val refs = args.remove("--refs")
                 val optimization = args.singleOrNull()
                 require(path != null && (path == "-" || !path.startsWith("-")) &&
                     (args.isEmpty() || optimization == "-O0" || optimization == "-O1")) {
-                    "Usage: vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->"
+                    "Usage: vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->"
                 }
-                output(load(path, level = optimization).verifyStackReport(path, locals, assigned, refs))
+                output(load(path, level = optimization).verifyStackReport(path, count ?: if (locals || assigned || refs) 0 else null, assigned, refs))
             }
             "opcodes" -> {
                 val query = cleanedArgs.getOrNull(1).orEmpty().uppercase()

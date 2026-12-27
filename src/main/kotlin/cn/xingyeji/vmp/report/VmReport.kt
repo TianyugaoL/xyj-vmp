@@ -30,8 +30,8 @@ internal fun VmAssembly.verifyStack(
     throw IllegalArgumentException("$status $file$line ${e.message}", e)
 }
 
-internal fun VmAssembly.verifyStackReport(path: String, locals: Boolean, assigned: Boolean, refs: Boolean): String {
-    val info = verifyStack(path, if (locals || assigned || refs) 0 else null, assigned, refs)
+internal fun VmAssembly.verifyStackReport(path: String, argumentCount: Int?, assigned: Boolean, refs: Boolean): String {
+    val info = verifyStack(path, argumentCount, assigned, refs)
     return "OK $path reachable=${info.reachableInstructions}/${program.size / 2} maxFrameStack=${info.maxFrameStack}"
 }
 

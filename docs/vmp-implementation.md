@@ -216,7 +216,7 @@ v3 为常见的指令和操作数组合分配了单字节编码。每个区间�
 
 #### 检查局部槽是否已赋值
 
-`VmProgram.verifyLocals(argumentCount, requireAssignment = true)`、`verify --assigned` 和 `run --verify-assigned` 同时检查栈、槽位边界及显式赋值。独立验证按零个整数实参分析，运行前验证使用实际的整数参数数量。
+`VmProgram.verifyLocals(argumentCount, requireAssignment = true)`、`verify --assigned` 和 `run --verify-assigned` 同时检查栈、槽位边界及显式赋值。独立验证默认按零个整数实参分析。指定 `--args N` 或 `--args=N` 会启用局部槽检查，并将前 N 个槽作为已赋值的整数参数。N 是非负整数，表示调用方提供的数量，不校验函数声明的参数个数。运行前验证使用实际的整数参数数量。
 
 | 汇编指令序列 | 默认行为 | 启用赋值检查 |
 | --- | --- | --- |
@@ -464,7 +464,7 @@ vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
 vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
 vmp check [-O0|-O1] <file|-> ...
-vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->
+vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->
 vmp opcodes [prefix|0xNN]
 vmp inspect [--storage] <file.vmp|app.xyjar>
 vmp protect <input.jar|input.dex> <output> 'pkg.Class#method(II)I' ...

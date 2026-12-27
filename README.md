@@ -114,7 +114,7 @@ fun main() {
 ## 检查与排错
 
 - `check` 加载并检查输入，`verify` 额外分析操作数栈高度与调用约定。`run --verify` 通过验证后才打开程序输入输出。
-- `verify --locals` 还会检查每条可达路径上的局部槽读写，按入口没有整数参数计算。若程序需要从命令行取得参数，用 `run --verify-locals` 按实际整数参数个数检查。它包含栈验证，失败时不会打开程序的输入输出文件。
+- `verify --locals` 还会检查每条可达路径上的局部槽读写，默认按入口没有整数参数计算。用 `vmp verify --args 1 --assigned --refs examples/narrow/main.xyj` 可以在不执行程序时指定整数参数数量。运行时用 `run --verify-locals` 按实际整数参数个数检查。它包含栈验证，失败时不会打开程序的输入输出文件。
 - `verify --refs` 和 `run --verify-refs` 会检查局部槽边界，并拒绝把明确的整数等标量用作堆引用。检查会沿直接调用追踪参数和返回值。可与赋值检查组合，例如 `vmp verify --refs --assigned examples/main.xyj`。
 - `verify --assigned` 和 `run --verify-assigned` 在边界检查基础上，要求每次读取局部槽之前，所有可达路径都已通过参数或 `STORE` 写入该槽。程序有意依赖默认零值时，继续使用 `--locals` 或 `--verify-locals`。
 - `vmp test --coverage-detail examples/main.xyj` 或 `vmp run --coverage-detail examples/main.xyj` 保留原行覆盖报告，另列函数入口和条件边。函数不计标准库、测试入口和内部辅助函数，缺函数表时显示 `unknown`。分支按实际生成的条件跳转地址和不同后继地址计数，短路表达式、同一行的多个判断和 `switch` 按各自生成的边累计。最多列出 50 条未命中边。`--min-coverage` 仍只看行覆盖。

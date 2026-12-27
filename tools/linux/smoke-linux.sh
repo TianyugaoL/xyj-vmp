@@ -19,6 +19,7 @@ expect() {
 
 expect 9 "$vm"
 expect "0x35 I2C operand=none" "$vm" opcodes 0x35
+"$vm" verify --args 1 --assigned --refs "$root/examples/narrow/main.xyj" >/dev/null
 expect -1071010800 "$vm" run -O1 "$root/examples/narrow/main.xyj" 100000
 version=$("$vm" --version)
 expect "$version" "$vm" -V

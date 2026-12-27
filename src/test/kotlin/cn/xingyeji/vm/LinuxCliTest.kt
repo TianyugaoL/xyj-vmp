@@ -15,6 +15,25 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class LinuxCliTest {
+    @Test fun verifyAcceptsExplicitIntegerEntryCountWithoutRunning() {
+        val program = "LOAD 10\nRET"
+        assertFailsWith<IllegalArgumentException> { invoke("verify", "--args=10", "-", stdin = program) }
+        assertTrue(invoke("verify", "--args", "11", "--assigned", "--refs", "-", stdin = program)
+            .single().startsWith("OK - "))
+        for (level in listOf("-O0", "-O1")) {
+            val path = "examples/narrow/main.xyj"
+            assertFailsWith<IllegalArgumentException> { invoke("verify", level, "--assigned", path) }
+            assertTrue(invoke("verify", level, "--refs", "--args=1", "--assigned", path)
+                .single().startsWith("OK $path "))
+        }
+        for (bad in listOf("--args", "--args=-1", "--args=", "--args=2147483648", "--args=hello")) {
+            assertFailsWith<IllegalArgumentException> { invoke("verify", bad, "-", stdin = "PUSH 0") }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            invoke("verify", "--args=1", "--args", "1", "-", stdin = "PUSH 0")
+        }
+    }
+
     @Test fun opcodeCatalogUsesLogicalCodesAndOperandRules() {
         val all = invoke("opcodes")
         assertEquals(VmCode.entries.size, all.distinct().size)
