@@ -455,7 +455,7 @@ XYJ 源码到字节码的主要流程：
 
 ```text
 vmp --version | -V
-vmp pkg init | add NAME PATH.xyj | remove NAME | list | check
+vmp pkg init | add NAME PATH.xyj | remove NAME | list | check | diff | graph ENTRY.xyj
 vmp fmt [--check|--write] <file.xyj|->
 vmp lsp
 vmp stdlib [MODULE]

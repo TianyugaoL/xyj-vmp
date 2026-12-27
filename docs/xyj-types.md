@@ -90,6 +90,8 @@ printf '%s\n' 'import "pkg:demo" as d; fun main() = d.answer();' > main.xyj
 vmp run main.xyj
 ```
 
+在项目入口目录运行 `vmp pkg graph main.xyj` 查看显式导入的直接边与传递边。输出区分普通本地路径、内置模块和 `pkg:名称`，不列自动引入的默认模块。出现循环会报告导入链。使用 `vmp pkg diff` 只读比较锁定摘要与磁盘文件，逐项列出变化和缺失，存在差异时返回非零。不会把未锁定的普通导入纳入摘要校验。
+
 用 `vmp pkg list` 查看登记项。提交模块源码及 `xyj.lock`。add 锁定相对路径和该文件的 SHA-256，文件改变后需要再次 add。remove NAME 只删除记录。pkg 导入按锁文件校验实际读取的字节。普通相对导入不使用锁文件，传递依赖需分别登记并通过 pkg 引用。没有远程仓库、版本求解或自动下载。
 
 ## 格式化和编辑器

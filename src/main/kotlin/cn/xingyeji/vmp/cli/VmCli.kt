@@ -27,7 +27,7 @@ internal class VmCli(
         this(input, output, { System.err.println(it) })
 
     private val usage = """
-        vmp pkg init | add NAME PATH.xyj | remove NAME | list | check
+        vmp pkg init | add NAME PATH.xyj | remove NAME | list | check | diff | graph ENTRY.xyj
         vmp fmt [--check|--write] <file.xyj|->   Format XYJ (stdout by default)
         vmp lsp                             Language server over stdio (Python 3)
         vmp --version | -V               Show the build version

@@ -176,6 +176,14 @@ internal fun sourceUnits(entry: File, sources: MutableMap<String?, String>? = nu
     return resolveUnits(main, tokenize(text), sources)
 }
 
+internal fun dependencyGraph(entry: File, output: (String) -> Unit) {
+    val main = entry.toPath().toRealPath()
+    require(isXyjPath(main.fileName.toString())) { "Expected an .xyj entry" }
+    resolveUnits(main, tokenize(Files.readString(main)), onEdge = { parent, target, kind ->
+        output("${parent ?: main.fileName} -> ${target ?: main.fileName} [$kind]")
+    })
+}
+
 internal fun bufferUnits(
     entry: File, source: String, projectRoot: File, onImport: ((String, Token) -> Unit)? = null
 ): List<List<Token>> {
@@ -189,7 +197,8 @@ internal fun bufferUnits(
 /** Only file-backed units may import from disk. Bundled modules use a fixed resource list. */
 private fun resolveUnits(
     main: Path?, entry: List<Token>, sources: MutableMap<String?, String>? = null,
-    root: Path? = main?.parent, onImport: ((String, Token) -> Unit)? = null
+    root: Path? = main?.parent, onImport: ((String, Token) -> Unit)? = null,
+    onEdge: ((String?, String?, String) -> Unit)? = null
 ): List<List<Token>> {
     val units = linkedMapOf<String?, List<Token>>()
     val active = linkedSetOf<String?>()
@@ -250,6 +259,7 @@ private fun resolveUnits(
             if (spec.startsWith("std:")) {
                 if (spec !in VmsLibrary.modules) token.fail("Unknown library '$spec'")
                 if (implicit) namespaces.bindDefault(spec) else namespaces.bind(filename, spec, alias)
+                onEdge?.invoke(filename, spec, "builtin")
                 visit(spec, null, token, implicit = implicit)
                 continue
             }
@@ -259,6 +269,7 @@ private fun resolveUnits(
                     val (child, source) = VmsPackages(root).resolve(spec.removePrefix("pkg:"))
                     val name = if (child == main) null else root.relativize(child).toString().replace(File.separatorChar, '/')
                     if (name != null) namespaces.bind(filename, name, alias)
+                    onEdge?.invoke(filename, name, spec)
                     visit(name, child, token, source)
                 } catch (error: IOException) {
                     token.fail("Cannot read package '$spec': ${error.message}")
@@ -283,6 +294,7 @@ private fun resolveUnits(
                     !Files.isRegularFile(child)) token.fail("Import must be a .xyj file under the entry directory")
                 val name = if (child == main) null else root.relativize(child).toString().replace(File.separatorChar, '/')
                 if (name != null) namespaces.bind(filename, name, alias, if (owner == null) null else lastPart)
+                onEdge?.invoke(filename, name, "local")
                 visit(name, child, token)
             } catch (_: IOException) {
                 token.fail("Cannot read import '$spec'")

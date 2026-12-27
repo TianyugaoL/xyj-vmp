@@ -44,8 +44,30 @@ internal class VmsPackages(private val root: Path) {
     }
 
     fun command(args: List<String>, output: (String) -> Unit) {
-        val usage = "pkg init | add NAME PATH.xyj | remove NAME | list | check"
+        val usage = "pkg init | add NAME PATH.xyj | remove NAME | list | check | diff | graph ENTRY.xyj"
         when (args.firstOrNull()) {
+            "graph" -> {
+                require(args.size == 2) { usage }
+                dependencyGraph(module(args[1]).toFile(), output)
+                return
+            }
+            "diff" -> {
+                require(args.size == 1 && Files.exists(lock)) { "Expected xyj.lock and $usage" }
+                var changed = 0
+                for ((name, entry) in entries) {
+                    val actual = try {
+                        digest(Files.readAllBytes(module(entry.path)))
+                    } catch (_: java.nio.file.NoSuchFileException) {
+                        "missing"
+                    }
+                    if (actual != entry.digest) {
+                        output("$name ${entry.path} expected=${entry.digest} actual=$actual")
+                        changed++
+                    }
+                }
+                require(changed == 0) { "$changed packages differ from xyj.lock" }
+                return
+            }
             "init" -> {
                 require(args.size == 1) { usage }
                 Files.createFile(lock)
