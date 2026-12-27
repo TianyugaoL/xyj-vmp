@@ -73,8 +73,7 @@ fun csvParse(text: String) {
 }
 
 // Own the first line and every continuation. Join once after the final closing quote.
-fun _csvReadRest(first) {
-    using pending = dequeNew(2) with dequeFree;
+fun _csvReadRest(first, pending) {
     dequePushBack(pending, first);
     let status = -1;
     while (status < 0) {
@@ -93,14 +92,67 @@ fun csvRead() {
     const first = readln();
     if (!first) { return 0; }
     const fields = _csvScan(first, false);
-    if (fields >= 0) {
-        const row = _csvDecode(first, fields);
-        free(first);
-        return row;
-    }
-    using record = _csvReadRest(first);
+    if (fields >= 0) { return _csvSingle(first, fields); }
+    using pending = dequeNew(2) with dequeFree;
+    return _csvMultiline(first, pending);
+}
+
+// One cursor per input stream. EOF leaves the last record's position intact.
+fun csvCursor(): Array {
+    return [0, 0];
+}
+
+fun csvStartLine(cursor: Array): Int {
+    return cursor[0];
+}
+
+fun csvEndLine(cursor: Array): Int {
+    return cursor[1];
+}
+
+fun csvNext(cursor: Array) {
+    assert(len(cursor) == 2);
+    const first = readln();
+    if (!first) { return 0; }
+    cursor[1]++;
+    cursor[0] = cursor[1];
+    const fields = _csvScan(first, false);
+    if (fields >= 0) { return _csvSingle(first, fields); }
+    using pending = dequeNew(2) with dequeFree;
+    const row = _csvMultiline(first, pending);
+    cursor[1] = cursor[0] + dequeSize(pending) - 1;
+    return row;
+}
+
+fun _csvSingle(first, fields) {
+    const row = _csvDecode(first, fields);
+    free(first);
+    return row;
+}
+
+fun _csvMultiline(first, pending) {
+    using record = _csvReadRest(first, pending);
     if (!record) { return []; }
     return csvParse(record);
+}
+
+// Keep the malformed row last, so the cursor identifies it without reading ahead.
+fun csvBatch(cursor: Array, limit: Int): Array {
+    assert(limit > 0);
+    using rows = dequeNew(0) with dequeFree;
+    while (dequeSize(rows) < limit) {
+        const row = csvNext(cursor);
+        if (!row) { break; }
+        dequePushBack(rows, row);
+        if (len(row) == 0) { break; }
+    }
+    return dequeToArray(rows);
+}
+
+fun csvFreeBatch(rows: Array) {
+    for (const row in rows) { freeParts(row); }
+    free(rows);
+    return;
 }
 
 fun csvColumn(header: Array, name: String): Int {

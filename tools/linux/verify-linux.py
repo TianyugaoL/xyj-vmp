@@ -284,6 +284,17 @@ def verify(root, work, d8):
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
         require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
+        grades = examples / "grades"
+        source = grades / "main.xyj"
+        binary = work / f"grades{level}.vmp"
+        run(vm, "compile", level, source, binary)
+        data = (grades / "scores.csv").read_text(encoding="utf-8")
+        for program, flags in ((source, [level]), (binary, [])):
+            report = run(vm, "run", *flags, "--quiet", program, stdin=data)
+            require(report == ["students=3 total=270"], report)
+            malformed = data.replace('",92', '"x,92')
+            error = run(vm, "run", *flags, "--quiet", program, stdin=malformed)
+            require(error == ["Malformed CSV at lines 3-4"], error)
         ledger = examples / "ledger"
         report = run(vm, "run", level, "--quiet", "--verify", "--input", ledger / "transactions.csv",
                      ledger / "main.xyj", "--", "2026-05")

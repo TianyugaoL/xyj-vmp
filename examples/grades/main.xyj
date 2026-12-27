@@ -1,0 +1,34 @@
+import "std:csv";
+
+fun main() {
+    using cursor = csvCursor();
+    let students = 0;
+    let total = 0;
+    while (true) {
+        using rows = csvBatch(cursor, 32) with csvFreeBatch;
+        if (len(rows) == 0) { break; }
+        for (const row in rows) {
+            if (len(row) == 0) {
+                const start = csvStartLine(cursor);
+                const end = csvEndLine(cursor);
+                println("Malformed CSV at lines $start-$end");
+                return -1;
+            }
+            if (len(row) != 2 || !isInt(row[1])) {
+                const record = students + 1;
+                println("Invalid grade at record $record");
+                return -1;
+            }
+            const score = parseInt(row[1]);
+            if (score < 0 || score > 100 || total > 2147483647 - score) {
+                const record = students + 1;
+                println("Invalid grade or total overflow at record $record");
+                return -1;
+            }
+            total += score;
+            students++;
+        }
+    }
+    println("students=$students total=$total");
+    return 0;
+}

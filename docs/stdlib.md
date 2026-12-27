@@ -175,6 +175,11 @@ CSV 解析与格式化模块，导入 `std:text` 和 `std:deque`。实现支持�
 | `csvValid(text)` | 检查单条记录（可以包含引号字段）格式是否合法 |
 | `csvParse(text)` | 解析单条完整记录，返回字段数组；空输入返回一个空字段，非法记录返回零长度数组 |
 | `csvRead()` | 从标准输入读取一条记录，支持跨物理行的引号字段；EOF 返回 0，非法记录返回零长度数组 |
+| `csvCursor()` | 新建行号游标。用 `using cursor = csvCursor();` 管理 |
+| `csvNext(cursor)` | 同 `csvRead()`，同时更新游标 |
+| `csvStartLine(cursor)` / `csvEndLine(cursor)` | 最近一条记录的起止物理行号，从 1 开始。初始为 0，EOF 保留上一次位置 |
+| `csvBatch(cursor, limit)` | 读取至多 limit 条记录，要求正整数。遇到格式错误时把零字段行放在批末并立即返回。EOF 且无记录时返回空批次 |
+| `csvFreeBatch(rows)` | 释放整批记录及字段，适合 `using rows = csvBatch(cursor, 32) with csvFreeBatch;` |
 | `csvColumn(header, name)` | 在表头数组中按内容查找列下标；找不到返回 −1 |
 | `csvQuote(text)` | 需要时返回加引号并转义后的新字段文本；不需要时返回副本 |
 | `csvFormat(row)` | 把字段数组格式化成一条 CSV 文本；要求至少一个字段 |
@@ -182,6 +187,7 @@ CSV 解析与格式化模块，导入 `std:text` 和 `std:deque`。实现支持�
 
 内部实现要点：
 
+- 同一输入流从第一行开始使用同一个游标。若穿插 `readln()` 或 `csvRead()`，游标不会统计这些行。批次限制记录数，单条跨行记录仍须完整存入堆。批末格式错误可通过游标定位，若要逐条检查业务字段并获取行号，请用 `csvNext`。参见[成绩统计示例](../examples/grades/README.md)。
 - `_csvScan(text, quoted)` 返回正数表示字段数，0 表示格式错误，−1 表示引号尚未闭合，允许继续读取下一行；
 - `_csvDecode` 根据已校验的扫描结果构建字段数组，逐字段处理双引号转义；
 - `_csvReadRest` 用双端队列保存第一行和后续行，直到引号闭合，再用 `join(..., '\n')` 拼接成完整记录；

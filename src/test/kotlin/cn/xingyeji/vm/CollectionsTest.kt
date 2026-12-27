@@ -165,6 +165,66 @@ class CollectionsTest {
         }
     }
 
+    @Test fun csvBatchStopsOnMalformedInputAndTracksPhysicalLines() {
+        both("""
+            fun main() {
+                using c = csvCursor();
+                assertEq(0, csvStartLine(c));
+                using first = csvBatch(c, 2) with csvFreeBatch;
+                assertEq(2, len(first));
+                assertEq(0, len(first[0][0]));
+                assert(arrayEquals(first[1][0], "🌍\n文\"字"));
+                assertEq(2, csvStartLine(c));
+                assertEq(3, csvEndLine(c));
+                using bad = csvBatch(c, 99) with csvFreeBatch;
+                assertEq(2, len(bad));
+                assertEq(0, len(bad[1]));
+                assertEq(5, csvStartLine(c));
+                assertEq(6, csvEndLine(c));
+                using next = csvNext(c) with freeParts;
+                assert(arrayEquals(next[0], "ok"));
+                using tail = csvBatch(c, 1) with csvFreeBatch;
+                assertEq(0, len(tail[0]));
+                using eof = csvBatch(c, 1) with csvFreeBatch;
+                assertEq(0, len(eof));
+                assertEq(8, csvStartLine(c));
+                return csvEndLine(c);
+            }
+        """) {
+            val lines = ArrayDeque(listOf(",a", "\"🌍", "文\"\"字\",", "", "\"bad", "end\"x", "ok", "\"open", "end"))
+            val env = VmEnvironment(emptyList(), 256, { lines.removeFirstOrNull() }, {})
+            val session = vm.debug(it, environment = env)
+            assertEquals(9, session.finish())
+            assertEquals(0, session.stats().heapUsed)
+        }
+    }
+
+    @Test fun csvBatchReusesSmallHeapAndRejectsNonpositiveLimitsBeforeReading() {
+        both("""
+            fun main() {
+                using c = csvCursor();
+                while (true) {
+                    using batch = csvBatch(c, 3) with csvFreeBatch;
+                    if (len(batch) == 0) { break; }
+                    assert(len(batch) <= 3);
+                }
+                return csvEndLine(c);
+            }
+        """) {
+            var remaining = 301
+            val env = VmEnvironment(emptyList(), 64, { if (remaining-- > 0) "a,b" else null }, {})
+            val session = VmMachine(maxSteps = 2_000_000).debug(it, environment = env)
+            assertEquals(301, session.finish())
+            assertEquals(0, session.stats().heapUsed)
+        }
+        for (limit in listOf(0, -1)) {
+            both("fun main() { using c = csvCursor(); return len(csvBatch(c, $limit)); }") {
+                val env = VmEnvironment(emptyList(), 64, { fail("Unexpected read") }, {})
+                assertFailsWith<IllegalStateException> { vm.debug(it, environment = env).finish() }
+            }
+        }
+    }
+
     @Test fun streamingAndCalculatorExamplesCleanUpTheirData() {
         fun example(name: String, data: List<String>, text: List<String>, expected: Int, output: List<String>) {
             val lines = ArrayDeque(data)
