@@ -37,7 +37,7 @@ internal class VmStackVerifier(
     private var reachable = 0
 
     // The interpreter accepts any ENTER of matching arity. Analyze that same conservative
-    // set, including ordinary functions, once per invoked arity.
+    // set, including ordinary functions. Revisit only when argument facts weaken.
     private fun indirectTargets(): MutableMap<Int, MutableList<Int>> {
         val targets = mutableMapOf<Int, MutableList<Int>>()
         // A packed file has no symbol table. ENTER itself is the runtime's call contract.
@@ -75,12 +75,12 @@ internal class VmStackVerifier(
         return targets
     }
 
-    private fun enter(pc: Int, from: Int, parameters: Int, callEntry: Boolean, caller: VmReferenceState? = null) {
+    private fun enter(pc: Int, from: Int, parameters: Int, callEntry: Boolean, arguments: VmReferenceState? = null) {
         // FRAME can only expose slots below LOCAL_LIMIT. Higher slots must be supplied arguments.
         val unassigned = missing?.let {
             BitSet().apply { if (parameters < VmCode.LOCAL_LIMIT) set(parameters, VmCode.LOCAL_LIMIT) }
         }
-        val refs = references?.let { caller?.callee(parameters) ?: VmReferenceState.entry(parameters, callEntry) }
+        val refs = references?.let { arguments ?: VmReferenceState.entry(parameters, callEntry) }
         visit(pc, 0, from, maxOf(VmCode.MIN_LOCALS, parameters), unassigned, refs, callEntry)
     }
 
@@ -134,6 +134,7 @@ internal class VmStackVerifier(
 
     fun verify(): VmStackInfo {
         val targets by lazy(LazyThreadSafetyMode.NONE) { indirectTargets() }
+        val indirectArguments = mutableMapOf<Int, VmReferenceState>()
         enter(0, 0, argumentCount ?: 0, callEntry = false)
         while (pending.isNotEmpty()) {
             val pc = pending.removeFirst()
@@ -195,7 +196,7 @@ internal class VmStackVerifier(
                     }
                     // ENTER moves arguments to locals. RET restores the caller with one result.
                     val after = effect(entry.operand, 1)
-                    enter(arg, pc, entry.operand, callEntry = true, caller = refs)
+                    enter(arg, pc, entry.operand, callEntry = true, arguments = refs?.callee(entry.operand))
                     after
                 }
                 INVOKE -> {
@@ -204,8 +205,14 @@ internal class VmStackVerifier(
                     val candidates = targets[slots] ?: throw VmVerificationException(
                         pc, true, "no matching ENTER for INVOKE with $arg arguments"
                     )
-                    for (target in candidates) enter(target, pc, slots, callEntry = true)
-                    candidates.clear()
+                    // INVOKE passes the closure itself in slot zero, then the explicit arguments.
+                    val previous = indirectArguments[slots]
+                    val incoming = refs?.callee(slots)
+                    val merged = if (previous == null) incoming else previous.merge(checkNotNull(incoming))
+                    if (previous == null || merged != previous) {
+                        for (target in candidates) enter(target, pc, slots, callEntry = true, arguments = merged)
+                        if (merged == null) candidates.clear() else indirectArguments[slots] = merged
+                    }
                     after
                 }
                 RET -> {
@@ -222,7 +229,11 @@ internal class VmStackVerifier(
                 (unassigned.clone() as BitSet).apply { clear(arg) }
             } else unassigned
             val nextRefs = refs?.let {
-                val result = if (op == CALL) checkNotNull(returns).value(arg) else VmReferenceState.Value.UNKNOWN
+                val result = when (op) {
+                    CALL -> checkNotNull(returns).value(arg)
+                    INVOKE -> checkNotNull(returns).indirectValue(arg + 1, targets.getValue(arg + 1))
+                    else -> VmReferenceState.Value.UNKNOWN
+                }
                 it.after(op, arg, height, next, result)
             }
             if (op.isConditionalBranch) visit(arg, next, pc, width, outgoing, nextRefs)

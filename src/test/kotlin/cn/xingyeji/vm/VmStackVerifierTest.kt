@@ -50,6 +50,57 @@ class VmStackVerifierTest {
         }
     }
 
+    @Test fun closureCaptureAndSharedDefaultBodyVerifyWithAndWithoutSymbols() {
+        val source = """
+            fun apply(f: (Int) -> Int, x: Int = 2): Int = f(x)
+            fun main(): Int {
+                val data = arrayOf(10)
+                val add: (Int) -> Int = { data[0] + it }
+                return apply(add) + apply(add, 3)
+            }
+        """.trimIndent()
+        for (optimize in listOf(false, true)) {
+            val code = VmCompiler(optimize).compile(source)
+            for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+                assertEquals(program.verifyStack(), program.verifyReferences(requireAssignment = true))
+                assertEquals(25, VmMachine(10000, 256).run(program))
+            }
+        }
+    }
+
+    @Test fun indirectCallsPropagateExplicitArgumentsAndCommonReturnFacts() {
+        val prefix = "GLOAD 0\nPUSH 7\nINVOKE 1\n"
+        for ((text, pc) in listOf(
+            prefix + "RET\nENTER 2\nLOAD 1\nLEN\nRET" to 12,
+            prefix + "LEN\nRET\nENTER 2\nLOAD 1\nRET\nENTER 2\nPUSH 0\nRET" to 6,
+            "GLOAD 0\nINVOKE 0\nLEN\nRET\nENTER 1\nCALL helper\nRET\nhelper: ENTER 0\nPUSH 1\nRET" to 4
+        )) {
+            val code = assembler.assemble(text)
+            for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+                program.verifyLocals()
+                val error = assertFailsWith<VmVerificationException> { program.verifyReferences() }
+                assertEquals(pc, error.pc)
+                assertContains(error.message.orEmpty(), "LEN expects a reference")
+            }
+        }
+    }
+
+    @Test fun indirectCallsMergeLaterInputsSharedBodiesAndUnknownCaptures() {
+        val prefix = "GLOAD 0\nPUSH 7\nINVOKE 1\n"
+        for (text in listOf(
+            prefix + "DROP\nGLOAD 0\nPUSH 1\nALLOC\nINVOKE 1\nLEN\nRET\nENTER 2\nLOAD 1\nRET",
+            prefix + "LEN\nRET\nENTER 2\nPUSH 7\nRET\nENTER 2\nPUSH 1\nALLOC\nRET",
+            prefix + "LEN\nRET\nENTER 2\nJMP body\nENTER 2\nbody: LOAD 0\nGETFIELD 1\nRET",
+            prefix + "LEN\nRET\nENTER 2\nLOAD 1\nSTORE 2\nLOAD 0\nSTORE 2\nLOAD 2\nRET",
+            prefix + "LEN\nRET\nENTER 2\nloop: JMP loop"
+        )) {
+            val code = assembler.assemble(text)
+            for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+                assertEquals(program.verifyStack(), program.verifyReferences(), text)
+            }
+        }
+    }
+
     @Test fun indirectEntryDoesNotInheritOnlyTheDirectCallersArgumentTypes() {
         val code = assembler.assemble(
             "PUSH 7\nCALL f\nDROP\nGLOAD 0\nINVOKE 0\nRET\nf: ENTER 1\nLOAD 0\nLEN\nRET"

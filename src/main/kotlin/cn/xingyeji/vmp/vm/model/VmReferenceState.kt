@@ -18,6 +18,8 @@ internal data class VmReferenceState private constructor(
         NONZERO(false, true),
         NONZERO_SCALAR(true, true);
 
+        fun merge(other: Value) = of(scalar && other.scalar, nonzero && other.nonzero)
+
         companion object {
             fun of(scalar: Boolean, nonzero: Boolean) = when {
                 scalar && nonzero -> NONZERO_SCALAR
@@ -118,9 +120,9 @@ internal data class VmReferenceState private constructor(
                 val value = when (op) {
                     PUSH -> Value.of(true, arg != 0)
                     LOAD -> if (arg < VmCode.LOCAL_LIMIT) locals[arg] else Value.UNKNOWN
-                    CALL -> callResult
+                    CALL, INVOKE -> callResult
                     NEG -> Value.of(true, stack.nonzero.testBit(0))
-                    GLOAD, AGET, GETFIELD, INVOKE, READLN -> Value.UNKNOWN
+                    GLOAD, AGET, GETFIELD, READLN -> Value.UNKNOWN
                     ARG, ALLOC, CONCAT, I2TEXT, B2TEXT, L2TEXT, F2TEXT, I2L, F2L, LBOX,
                     LNEG, LNOT, LADD, LSUB, LMUL, LDIV, LREM, LAND, LOR, LXOR, LSHL, LSHR, LUSHR -> Value.NONZERO
                     else -> Value.SCALAR

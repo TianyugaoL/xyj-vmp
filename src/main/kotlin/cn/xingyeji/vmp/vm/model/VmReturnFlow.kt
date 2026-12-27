@@ -10,6 +10,8 @@ import java.util.BitSet
 internal class VmReturnFlow(private val program: VmProgram) {
     private val branches = mutableMapOf<Int, MutableList<Int>>()
     private val callers = mutableMapOf<Int, MutableList<Int>>()
+    private val invokes = mutableMapOf<Int, MutableList<Int>>()
+    private val summaries = mutableMapOf<Int, Value>()
     private val returns = BitSet()
     private val mayReference = BitSet()
     private val mayBeZero = BitSet()
@@ -21,10 +23,11 @@ internal class VmReturnFlow(private val program: VmProgram) {
             when (instruction.opcode) {
                 Op.JZ, Op.JNZ, Op.JMP, in Op.JEQ..Op.JGE -> branches.getOrPut(instruction.operand) { mutableListOf() }.add(pc)
                 Op.CALL -> callers.getOrPut(instruction.operand) { mutableListOf() }.add(pc)
+                Op.INVOKE -> invokes.getOrPut(instruction.operand + 1) { mutableListOf() }.add(pc)
                 Op.RET -> work.addLast(pc)
             }
         }
-        if (callers.isEmpty()) work.clear() else propagate(returns) {}
+        if (callers.isEmpty() && invokes.isEmpty()) work.clear() else propagate(returns) {}
     }
 
     // Each guarantee can only be lost once per instruction. A function with no
@@ -35,12 +38,26 @@ internal class VmReturnFlow(private val program: VmProgram) {
         return Value.of(!mayReference[index], !mayBeZero[index])
     }
 
+    // Cache one intersection per arity, without materializing a caller × target graph.
+    fun indirectValue(slots: Int, targets: List<Int>): Value = summaries.getOrPut(slots) {
+        targets.fold(Value.NONZERO_SCALAR) { result, entry -> result.merge(value(entry)) }
+    }
+
     fun observe(pc: Int, result: Value, revisit: (Int) -> Unit) {
-        if (callers.isEmpty()) return
+        if (callers.isEmpty() && invokes.isEmpty()) return
         fun invalidate(seen: BitSet) {
             if (seen[pc / 2]) return
             work.addLast(pc)
-            propagate(seen) { entry -> callers[entry]?.forEach(revisit) }
+            propagate(seen) { entry ->
+                callers[entry]?.forEach(revisit)
+                val slots = program.instructionAt(entry).operand
+                val old = summaries[slots] ?: return@propagate
+                val merged = old.merge(value(entry))
+                if (merged != old) {
+                    summaries[slots] = merged
+                    invokes[slots]?.forEach(revisit)
+                }
+            }
         }
         if (!result.scalar) invalidate(mayReference)
         if (!result.nonzero) invalidate(mayBeZero)
