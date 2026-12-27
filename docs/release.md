@@ -20,9 +20,7 @@ sh gradlew --max-workers=3 --rerun-tasks linuxTar
 
 Java 和 Kotlin 都可以通过 `VmMachine.withLimits(3_000_000_000L, 1024, 256)` 设置步数、栈槽与调用深度。传入 `null` 表示不设置该项宿主限制。用 `VmEnvironment` 的 `heapSize` 控制堆，创建会话前用 `timeoutMs` 设置正整数毫秒数。通过 `session.cancel()` 请求取消，捕获 `VmLimitExceeded` 读取步数、栈、深度或堆配额的 `resource`、`used`、`requested` 和 `limit`。示例见 `JavaHostTest` 与 `VmSessionTest`。
 
-CLI 普通模式按需增长，`--sandbox` 有默认配额，显式参数覆盖对应单项。宿主端 `VmMachine()` 保留原构造默认值，不等同于 Java 和 Kotlin 都可以通过 `VmMachine.withLimits(3_000_000_000L, 1024, 256)` 设置步数、栈槽与调用深度。传入 `null` 表示不设置该项宿主限制。用 `VmEnvironment` 的 `heapSize` 控制堆，创建会话前用 `timeoutMs` 设置正整数毫秒数。通过 `session.cancel()` 请求取消，捕获 `VmLimitExceeded` 读取步数、栈、深度或堆配额的 `resource`、`used`、`requested` 和 `limit`。示例见 `JavaHostTest` 与 `VmSessionTest`。
-
-CLI 普通模式。多个会话使用独立堆和帧，输入输出由宿主分别提供。取消是协作式的，不能打断阻塞回调。
+CLI 普通模式按需增长，`--sandbox` 有默认配额，显式参数覆盖对应单项。宿主端 `VmMachine()` 保留原构造默认值。多个会话使用独立堆和帧，输入输出由宿主分别提供。取消是协作式的，不能打断阻塞回调。
 
 ## 发布与回退
 

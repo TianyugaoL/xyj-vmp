@@ -120,6 +120,9 @@ def verify_editor(vm, work, run):
     run(vm, "pkg", "add", "demo", dep.name)
     run(vm, "pkg", "check")
     source.write_text('import "pkg:demo" as lib;fun main(){/* { /* } */ */writeln("🌍;{}");return lib.value();}')
+    require(run(vm, "pkg", "diff") == [], "Unmodified dependency differs")
+    graph = run(vm, "pkg", "graph", source.name)
+    require("main.xyj -> local module.xyj [pkg:demo]" in graph, graph)
     run(vm, "fmt", "--check", source, status=1, diagnostic="Formatting required")
     run(vm, "fmt", "--write", source)
     run(vm, "fmt", "--check", source)
@@ -191,11 +194,38 @@ def verify_editor(vm, work, run):
             replies[15]["result"]["range"]["start"] == {"line": 1, "character": column(second.index("x"))},
             replies[14:])
     dep.write_text("public fun value() = 0;")
+    diff = run(vm, "pkg", "diff", status=1, diagnostic="differ from xyj.lock")
+    require(len(diff) == 1 and "actual=" in diff[0], diff)
     run(vm, "pkg", "check", status=1, diagnostic="checksum mismatch")
     run(vm, "check", source, status=1, diagnostic="checksum mismatch")
     run(vm, "pkg", "remove", "demo")
     run(vm, "check", source, status=1, diagnostic="Unknown package")
     print("PASS local package checksums, formatter idempotence and LSP stdio session")
+
+
+def verify_source_map(vm, work, run):
+    source = work / "scopes.xyj"
+    source.write_text("""fun main() {
+    let x = 4;
+    if (x > 0) {
+        let x = 8;
+        print(x);
+    }
+    if (x > 1) {
+        let y = 3;
+        print(y);
+    }
+    return x;
+}
+""", encoding="utf-8")
+    binary = work / "scopes.vmp"
+    run(vm, "compile", "-O0", "--source-map", source, binary)
+    source.unlink()
+    commands = "until :5\np x\nuntil :9\np y\np x\nuntil :11\np y\nq\n"
+    debug = run(vm, "debug", "--source-map", binary, stdin=commands)
+    require([line for line in debug if line.startswith(("x=", "y=", "Unknown variable"))] ==
+            ["x=8", "y=3", "x=4", "Unknown variable 'y' in frame #0"], debug)
+    print("PASS external source map, shadowing and slot reuse without source files")
 
 
 def verify_compatibility(vm, work, run):
@@ -244,6 +274,7 @@ def verify(root, work, d8):
     vm = root / "bin/vmp"
     examples = root / "examples"
     verify_compatibility(vm, work, run)
+    verify_source_map(vm, work, run)
     smoke = run(root / "smoke-linux.sh")
     require(smoke and smoke[-1] == "VMP smoke test passed", smoke)
     flow = examples / "vmflow"
