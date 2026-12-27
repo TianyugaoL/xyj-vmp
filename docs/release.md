@@ -5,12 +5,14 @@
 在 JDK 17、Python 3.9 以上的 Linux 检出中执行以下命令。保留原始测试 XML、依赖清单、平台信息、提交号、CSV、归档和校验文件。持续集成配置位于 `.github/workflows/linux.yml`。
 
 ```sh
-sh gradlew --max-workers=3 installDist verifyLinux
+sh gradlew --max-workers=3 --rerun-tasks installDist verifyLinux
 python3 tools/linux/size-report.py > build/size-report.csv
 cp build/distributions/*.sha256 build/first.sha256
 sh gradlew --max-workers=3 --rerun-tasks linuxTar
 (cd build/distributions && sha256sum -c ../first.sha256)
 ```
+
+候选包两次构建都强制重跑编译任务。开发期间的 Kotlin 增量编译可能生成不同的类文件，即使源码和测试结果相同也会导致归档摘要不同。日常开发仍可增量构建。
 
 体积脚本逐个编译 `tools/bench` 的十个输入，记录文件摘要和两个优化级别。当前样本的 `-O0` 为 4673 条指令、5265 字节，`-O1` 为 1170 条、1573 字节。两组各含 160 字节文件头。历史 23 个示例另见[路线图](roadmap.md)，样本集不同，不能直接用两个总数计算版本间收益。
 

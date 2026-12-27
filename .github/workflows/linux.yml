@@ -17,7 +17,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: sh gradlew --max-workers=3 installDist verifyLinux
+      - run: sh gradlew --max-workers=3 --rerun-tasks installDist verifyLinux
       - name: Record environment and compare release archives
         run: |
           git rev-parse HEAD > build/revision.txt
