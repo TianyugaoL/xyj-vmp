@@ -1,6 +1,8 @@
 package cn.xingyeji.vmp
 
 import cn.xingyeji.vmp.cli.VmCli
+import cn.xingyeji.vmp.vm.model.VmBuilder
+import cn.xingyeji.vmp.vm.runtime.VmMachine
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.system.exitProcess
@@ -28,7 +30,11 @@ private fun runEditor(args: Array<String>): Int {
 }
 
 fun main(args: Array<String>) {
-    if (args.isEmpty()) return
+    if (args.isEmpty()) {
+        val program = VmBuilder().push(1).push(2).add().push(3).mul().build()
+        println(VmMachine().run(program))
+        return
+    }
     val status = if (args.first() == "lsp" || args.first() == "fmt") {
         try {
             runEditor(args)

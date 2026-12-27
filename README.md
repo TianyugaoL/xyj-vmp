@@ -46,6 +46,8 @@ VMP 是 Kotlin/JVM 实现的栈式虚拟机。XYJ 源码使用 `.xyj` 扩展名�
 
 下文 PowerShell 命令从仓库根目录运行。Linux 用户将 `.\vmp.bat` 换成表中的启动器。文档中的 `vmp` 简写假定启动器所在目录已加入 PATH。
 
+不带参数运行 `vmp` 时，虚拟机会执行内置示例 `(1 + 2) * 3` 并输出 `9`。
+
 ## 从一个文件开始
 
 [examples/main.xyj](examples/main.xyj) 包含成绩统计程序和四个测试。
