@@ -97,11 +97,15 @@ fun main() {
 
 ```powershell
 .\vmp.bat compile -O1 examples/main.xyj build/main.vmp
+.\vmp.bat opcodes i2
+.\vmp.bat opcodes 0x35
 .\vmp.bat inspect --storage build/main.vmp
 .\vmp.bat verify build/main.vmp
 .\vmp.bat disassemble --bytes build/main.vmp
 .\vmp.bat run --verify build/main.vmp
 ```
+
+`opcodes` 按编号列出逻辑指令及操作数类型。可按助记符前缀查询，忽略大小写，也可用十六进制编号精确查找。编号不包含 v3 文件专用的短码。
 
 `inspect --storage` 在原有统计中增加运行时指令正文 `runtimeBodyBytes`、偏移索引 `indexBytes` 和两者之和 `storageBytes`，也可用于 `.xyjar` 中的主程序。统计只包含这三组数组的有效载荷，不含 JVM 对象头、加载时临时副本、调试信息或会话缓存。省略选项可沿用原有输出格式。
 

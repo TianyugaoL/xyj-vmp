@@ -11,6 +11,7 @@ import cn.xingyeji.vmp.vm.source.isXyjPath
 import cn.xingyeji.vmp.vm.source.VmsLibrary
 import cn.xingyeji.vmp.vm.source.VmsPackages
 import cn.xingyeji.vmp.vm.model.VmArchive
+import cn.xingyeji.vmp.vm.model.VmCode
 import cn.xingyeji.vmp.vm.model.VmAssembly
 import cn.xingyeji.vmp.vm.model.VmProgram
 import cn.xingyeji.vmp.vm.model.VmSourceMap
@@ -42,6 +43,7 @@ internal class VmCli(
         --locals       Also check local slot bounds assuming no integer arguments
         --assigned     Include --locals and require arguments or stores before local reads
         --refs         Include --locals and reject definite scalars used as heap references
+        vmp opcodes [prefix|0xNN]       List logical opcodes and operand kinds
         vmp inspect [--storage] <file.vmp|app.xyjar>   Show encoded sizes and opcode counts without running
         vmp protect <input> <output> 'pkg.Class#method(II)I' ...   Virtualize static methods and lambda bodies in a JAR or DEX
         vmp protect list <input> [pkg.Class]   Show compatible methods and reasons for skipping others
@@ -237,6 +239,20 @@ internal class VmCli(
                     "Usage: vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->"
                 }
                 output(load(path, level = optimization).verifyStackReport(path, locals, assigned, refs))
+            }
+            "opcodes" -> {
+                val query = cleanedArgs.getOrNull(1).orEmpty().uppercase()
+                require(cleanedArgs.size == 1 || cleanedArgs.size == 2 && query.isNotBlank()) {
+                    "Usage: vmp opcodes [prefix|0xNN]"
+                }
+                val matches = if (query.startsWith("0X")) {
+                    val code = query.takeIf { it.matches(Regex("0X[0-9A-F]{2}")) }?.drop(2)?.toInt(16)
+                    VmCode.entries.filter { it.code == code }
+                } else VmCode.entries.filter { it.name.startsWith(query) }
+                require(matches.isNotEmpty()) { "Unknown opcode or prefix '$query'" }
+                for (op in matches.sortedBy { it.code }) {
+                    output("0x%02X %s operand=%s".format(op.code, op.name, op.operandKind.name.lowercase()))
+                }
             }
             "inspect" -> {
                 val storage = cleanedArgs.getOrNull(1) == "--storage"

@@ -5,6 +5,14 @@ import cn.xingyeji.vmp.vm.model.VmFunction
 import cn.xingyeji.vmp.vm.source.*
 import java.util.TreeMap
 
+private val numericMethods = mapOf("toInt" to "Int", "toLong" to "Long", "toFloat" to "Float")
+private val narrowingMethods = mapOf("toByte" to VmCode.I2B, "toShort" to VmCode.I2S, "toUShort" to VmCode.I2C)
+
+private fun Compiler.convertNumber(token: Token, from: String?, to: String) {
+    if (from !in numeric) token.fail("Expected a number")
+    if (from != to) emit(token, VmCode.valueOf("${from!!.first()}2${to.first()}"))
+}
+
 internal fun Compiler.integerExpression() {
     val token = current
     val actual = expression()
@@ -572,9 +580,8 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
             pos += 2
             val from = expression()
             expect(")")
-            if (from !in numeric) token.fail("Expected a number")
             type = token.text
-            if (from != type) emit(token, VmCode.valueOf("${from!!.first()}2${type.first()}"))
+            convertNumber(token, from, type)
         }
         token.text.firstOrNull()?.isDigit() == true -> {
             pos++
@@ -627,6 +634,24 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
             continue
         }
         val index = current
+        if (index.text == "." && type in numeric) {
+            val member = tokens[pos + 1]
+            val target = numericMethods[member.text]
+            val narrow = narrowingMethods[member.text]
+            if (target != null || narrow != null) {
+                pos += 2
+                expect("(")
+                expect(")")
+                if (target != null) {
+                    convertNumber(member, type, target)
+                    type = target
+                } else {
+                    if (type != "Int") member.fail("Expected Int, got $type")
+                    emit(member, checkNotNull(narrow))
+                }
+                continue
+            }
+        }
         if (forSource && index.text == "." && tokens[pos + 1].text == "indices" &&
             (type == "String" || type == "Array" || type?.startsWith("Array<") == true)) break
         if (index.text == "." && isLengthProperty(type, tokens[pos + 1].text)) {

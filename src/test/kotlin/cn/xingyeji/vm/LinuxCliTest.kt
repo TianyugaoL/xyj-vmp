@@ -15,6 +15,17 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class LinuxCliTest {
+    @Test fun opcodeCatalogUsesLogicalCodesAndOperandRules() {
+        val all = invoke("opcodes")
+        assertEquals(VmCode.entries.size, all.distinct().size)
+        assertEquals("0x00 RET operand=none", all.first())
+        assertEquals(listOf("0x34 I2B operand=none"), invoke("opcodes", "0x34"))
+        assertEquals(listOf("0x6B ADDI operand=signed"), invoke("opcodes", "0X6b"))
+        assertEquals(all.filter { " I2" in it }, invoke("opcodes", "i2"))
+        assertFailsWith<IllegalArgumentException> { invoke("opcodes", "0xff") }
+        assertFailsWith<IllegalArgumentException> { invoke("opcodes", "LOAD", "STORE") }
+    }
+
     @Test fun linkedArchiveRunsWithoutSourcesAndDefaultsToOptimizedCode() {
         val dir = createTempDirectory("xyjar").toFile()
         try {

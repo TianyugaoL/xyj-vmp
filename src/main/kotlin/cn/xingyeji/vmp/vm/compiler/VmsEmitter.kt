@@ -200,6 +200,17 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
                     trackedSlots = maxOf(trackedSlots, arg + 1)
                     if (foldLocalUpdate(token, arg)) return
                 }
+                VmCode.I2B, VmCode.I2S, VmCode.I2C -> {
+                    topConstant()?.let {
+                        instructions.last().arg = when (op) {
+                            VmCode.I2B -> it.toByte().toInt()
+                            VmCode.I2S -> it.toShort().toInt()
+                            else -> it and 0xffff
+                        }
+                        return
+                    }
+                    if (size > blockStart && instructions.last().op == op) return
+                }
                 VmCode.NEG -> topConstant()?.let {
                     instructions.last().arg = -it
                     return
@@ -249,6 +260,22 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             left.arg = evaluateBinary(op, left.arg, rhs, 0)
             left.source = token
         } else {
+            if (op == VmCode.AND && rhs == 0xffff) {
+                instructions.removeAt(size - 1)
+                emit(token, VmCode.I2C)
+                return true
+            }
+            // (x << k) >> k sign-extends the low 8 or 16 bits. Both shifts
+            // must be literal and inside the same block, and SHR must be signed.
+            if (op == VmCode.SHR && left?.op == VmCode.SHL && size - blockStart >= 3) {
+                val shift = instructions[size - 3]
+                val bits = rhs and 31
+                if (shift.op == VmCode.PUSH && (shift.arg and 31) == bits && (bits == 24 || bits == 16)) {
+                    repeat(3) { instructions.removeAt(size - 1) }
+                    emit(token, if (bits == 24) VmCode.I2B else VmCode.I2S)
+                    return true
+                }
+            }
             // Removing the RHS and operation must never discard evaluation of the LHS.
             val identity = when (op) {
                 VmCode.ADD, VmCode.SUB, VmCode.OR, VmCode.XOR -> rhs == 0
@@ -357,7 +384,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             var end = first
             for (operation in 1..2) {
                 val ins = instructions.getOrNull(end) ?: break
-                if (ins.op.isImmediateArithmetic) {
+                if (ins.op.isImmediateArithmetic || ins.op == VmCode.I2B || ins.op == VmCode.I2C || ins.op == VmCode.I2S) {
                     end++
                 } else {
                     if (ins.op != VmCode.PUSH || ins.target != null) break

@@ -216,3 +216,26 @@ Linux x86_64 云端 JDK 17.0.21.1，基线 `f6a6828` 与候选 `91b501e`。下�
 | `8bc13a7` | 2906.1 | 3454.3 | +18.9% |
 
 复测期间未隔离其他构建任务。两次基线本身差异较大，耗时变化方向相反，无法确认稳定回退或提速。保留当前实现，后续在独占机器上复测。
+
+### 整数窄化循环
+
+在 Linux x86_64、JDK 17.0.21.1 上，用 `be86602` 和增加窄化优化后的编译器分别以 `-O1` 编译同一份 [main.xyj](../examples/narrow/main.xyj)。用当前运行时加载两份程序，每次执行 100000 轮，结果均为 −1071010800。文件从 57 字节减至 42 字节，指令执行次数从 2300011 减至 1600011，栈峰值从 4 降至 3。
+
+每进程交替执行两份程序，分别预热 15 次、采样 21 次。三次独立 JVM 的进程内耗时中位数如下，单位毫秒。计时排除编译和加载，限于这一个位运算样本。
+
+| 版本 | 第一次 | 第二次 | 第三次 |
+| --- | ---: | ---: | ---: |
+| 基线 | 21.400 | 23.837 | 25.299 |
+| 窄化优化 | 14.616 | 14.735 | 15.771 |
+
+在当前仓库根目录把 `OLD_VMP` 指向基线启动器，执行以下命令复测。
+
+```sh
+sh gradlew installDist
+"$OLD_VMP" compile -O1 examples/narrow/main.xyj build/before-narrow.vmp
+build/install/vmp/bin/vmp compile -O1 examples/narrow/main.xyj build/after-narrow.vmp
+javac -cp 'build/install/vmp/lib/*' -d build tools/benchJava/NarrowBench.java
+for round in 1 2 3; do
+    java -Xbatch -Xms128m -Xmx128m -cp 'build:build/install/vmp/lib/*' NarrowBench build/before-narrow.vmp build/after-narrow.vmp
+done
+```

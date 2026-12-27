@@ -465,6 +465,7 @@ vmp assemble <source.vmasm|-> <output.vmp>
 vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
 vmp check [-O0|-O1] <file|-> ...
 vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->
+vmp opcodes [prefix|0xNN]
 vmp inspect [--storage] <file.vmp|app.xyjar>
 vmp protect <input.jar|input.dex> <output> 'pkg.Class#method(II)I' ...
 vmp protect list <input.jar|input.dex> [pkg.Class]
@@ -486,6 +487,8 @@ vmp debug [options] <file> [integers...] [-- text arguments...]
 `inspect` 每次接受一个 `.vmp` 或 `.xyjar` 文件。读取可执行包时先显示入口、优化级别、函数数量和模块，再统计程序字节码，不计 ZIP 和符号表开销。读取裸程序时，`VmProgram.inspect` 校验文件头、CRC32、指令和操作数，无需分配展开后的指令数组。v1 每条指令固定占 8 字节，v2 和 v3 以实际编码长度为准。报告按字节数降序排列，同大小按操作码名称升序排列。失败时退出码为 1。
 
 `run` 默认读取标准输入作为程序数据；如果输入本身就是源码（`run -`），程序数据读为 EOF；`debug` 始终从文件加载，因为标准输入用于调试命令。
+
+`opcodes i2` 可以查看 Int 转换指令。`-O1` 将同一基本块中的 `x & 65535`、`(x << 24) >> 24`、`(x << 16) >> 16` 分别编译为 `I2C`、`I2B`、`I2S`。移位量按低五位比较。无符号右移和位数不匹配的表达式保留原操作。窄化转换支持常量折叠和连续相同转换去重，手写汇编保持原指令。
 
 `inspect --storage` 按加载器实际采用的表示计算字节数。v1 逐条计算重新打包后的长度，v2 和 v3 保留输入正文的实际编码。每条指令占一个块内偏移字节，每 32 条另用一个四字节块地址，末尾不足 32 条也占一个块。按文件分别取整后再汇总。`decodedBytes` 是按每条两个 Int 完全展开时的对照大小。检查归档时直接统计经过校验的内嵌程序。
 

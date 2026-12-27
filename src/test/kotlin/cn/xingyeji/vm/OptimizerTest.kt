@@ -10,6 +10,74 @@ import kotlin.random.Random
 import kotlin.test.*
 
 class OptimizerTest {
+    @Test fun numericMethodsPreserveConversionRulesAndCheckTypes() {
+        for (compiler in listOf(plain, fast)) {
+            for ((expr, expected) in mapOf(
+                "255.toByte()" to -1, "32768.toShort()" to -32768, "(-1).toUShort()" to 65535,
+                "3.75.toInt()" to 3, "(-3.75).toLong().toInt()" to -3,
+                "4000000000L.toInt()" to 4000000000L.toInt(),
+                "42.toLong().toFloat().toInt()" to 42, "42.toFloat().toInt()" to 42,
+                "(0.0 / 0.0).toInt()" to 0, "1.toInt().toInt()" to 1
+            )) {
+                val code = compiler.compile("fun main(): Int = $expr")
+                assertEquals(expected, vm.run(VmProgram.fromByteArray(code.toByteArray())), expr)
+            }
+            for (expr in listOf("1L.toShort()", "2.5.toByte()", "3.toFloat(1)", "true.toInt()")) {
+                assertFailsWith<IllegalArgumentException>(expr) { compiler.compile("fun main(): Int = $expr") }
+            }
+        }
+        val constant = fast.compile("fun main(): Int = 255.toByte()")
+        assertFalse("I2B" in VmDisassembler().disassemble(constant))
+    }
+
+    @Test fun narrowLoopHelperInlinesAndReducesExecutionSteps() {
+        val source = """
+            fun narrow(n: Int): Int = n.toByte()
+            fun main(n: Int): Int {
+                var total = 0
+                for (i in 0 ..< n) { total += narrow(i) }
+                return total
+            }
+        """
+        val baseline = vm.debug(plain.compile(source), intArrayOf(256))
+        val optimized = fast.compile(source)
+        val listing = VmDisassembler().disassemble(optimized)
+        assertContains(listing, "I2B")
+        assertFalse("CALL" in listing)
+        val session = vm.debug(optimized, intArrayOf(256))
+        assertEquals(-128, baseline.finish())
+        assertEquals(-128, session.finish())
+        assertTrue(session.stats().steps < baseline.stats().steps)
+    }
+
+    @Test fun narrowingUsesSingleInstructionsWithoutLosingEffectsOrUnsignedShifts() {
+        val cases = mapOf(
+            "(n << 24) >> 24" to "I2B", "(n << 48) >> 16" to "I2S",
+            "n & 65535" to "I2C", "n.toByte().toByte()" to "I2B",
+            "(n << 24) >>> 24" to "USHR", "(n << 24) >> 16" to "SHR"
+        )
+        for ((expr, op) in cases) {
+            val source = "fun main(n: Int): Int = $expr"
+            val original = plain.compile(source)
+            val packed = VmProgram.fromByteArray(fast.compile(source).toByteArray())
+            packed.verifyReferences(1, true)
+            val listing = VmDisassembler().disassemble(packed)
+            assertEquals(1, listing.lines().count { it.endsWith(op) }, listing)
+            for (n in listOf(Int.MIN_VALUE, -65537, -32768, -129, -1, 0, 128, 255, 32768, 65535, Int.MAX_VALUE)) {
+                val args = intArrayOf(n)
+                assertEquals(vm.run(original, args), vm.run(packed, args), expr)
+            }
+        }
+        val source = """
+            global calls = 0
+            fun next(n: Int): Int { calls += 1; return n }
+            fun main(n: Int): Int = ((next(n) << 24) >> 24) + calls
+        """.trimIndent()
+        for (compiler in listOf(plain, fast)) {
+            assertEquals(0, vm.run(compiler.compile(source), intArrayOf(255)))
+        }
+    }
+
     @Test fun classFieldsRespectMutabilityAndModuleBoundaries() {
         val root = kotlin.io.path.createTempDirectory("xyj-classes").toFile()
         try {

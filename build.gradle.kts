@@ -68,7 +68,7 @@ val linuxTar = tasks.register<Tar>("linuxTar") {
             into("tools")
         }
         from("tools/benchJava") {
-            include("MethodBench.java", "VmpBench.java", "RuntimeBench.java")
+            include("MethodBench.java", "VmpBench.java", "RuntimeBench.java", "NarrowBench.java")
             into("tools/benchJava")
         }
         from("tools/linux/smoke-linux.sh") {
