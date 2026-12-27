@@ -21,7 +21,12 @@ class VmEnvironment(
     }
 
     internal var detailedStats = false
-    internal var timeoutMs: Int? = null
+    /** Active time budget copied into each new session. Null disables timeouts. */
+    var timeoutMs: Int? = null
+        set(value) {
+            require(value == null || value > 0) { "timeoutMs must be positive" }
+            field = value
+        }
     internal var nanoTime: () -> Long = System::nanoTime
     internal var adaptiveHeap = false
     internal val arguments = arguments.toList()

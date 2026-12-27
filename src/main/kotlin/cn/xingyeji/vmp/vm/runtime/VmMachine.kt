@@ -10,7 +10,9 @@ class VmMachine private constructor(
     constructor(maxSteps: Int = 20, stackCapacity: Int = 20, maxCallDepth: Int) :
         this(maxSteps.toLong(), stackCapacity, maxCallDepth)
 
-    internal companion object {
+    companion object {
+        /** Null leaves the corresponding resource without a host-specified limit. */
+        @JvmStatic
         fun withLimits(steps: Long?, stack: Int?, depth: Int?) =
             VmMachine(steps, stack ?: Int.MAX_VALUE, depth ?: Int.MAX_VALUE)
     }

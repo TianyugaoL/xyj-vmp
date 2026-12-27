@@ -46,6 +46,29 @@ class VmSessionTest {
         }
     }
 
+    @Test fun hostSessionsDoNotShareInputHeapGlobalsOrLimits() {
+        val program = VmBuilder().readLine().len().storeGlobal(0).loadGlobal(0).ret().build()
+        fun session(text: String, slots: Int) = VmMachine.withLimits(5L, 2, 1).debug(
+            program, environment = VmEnvironment(slots, { text })
+        )
+        val first = session("abc", 4)
+        val second = session("火", 2)
+        val small = session("abc", 2)
+        first.step()
+        second.step()
+        val failure = assertFailsWith<VmLimitExceeded> { small.step() }
+        assertEquals("heap", failure.resource)
+        assertEquals(4L, failure.requested)
+        assertEquals(0L, small.stats().steps)
+        assertEquals(3, first.resume().result)
+        assertEquals(0, second.inspectGlobal(0))
+        assertEquals(1, second.resume().result)
+        assertEquals(3, first.inspectGlobal(0))
+        val (steps, _) = first.stats().copy(steps = 3_000_000_000L)
+        assertEquals(3_000_000_000L, steps)
+        assertFailsWith<IllegalArgumentException> { VmEnvironment().timeoutMs = 0 }
+    }
+
     private val nested = VmAssembler().assemble(
         "LOAD 0\nCALL outer\nRET\nouter: CALL twice\nPUSH 1\nADD\nRET\ntwice: PUSH 2\nMUL\nRET"
     )
