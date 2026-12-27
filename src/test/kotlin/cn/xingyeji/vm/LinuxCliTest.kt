@@ -2,6 +2,9 @@ package cn.xingyeji.vm
 
 import cn.xingyeji.vmp.cli.VmCli
 import cn.xingyeji.vmp.vm.model.VmArchive
+import cn.xingyeji.vmp.vm.model.VmBuilder
+import cn.xingyeji.vmp.vm.model.VmProgram
+import cn.xingyeji.vmp.vm.model.VmSourceMap
 import cn.xingyeji.vmp.vm.model.VmCode
 import java.nio.ByteBuffer
 import java.util.HexFormat
@@ -55,6 +58,53 @@ class LinuxCliTest {
                     }
                 }
                 assertFailsWith<IllegalArgumentException> { invoke("run", bad.path) }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun sidecarsKeepBytecodeStableAndRejectStaleOrDamagedLocations() {
+        val dir = createTempDirectory("map").toFile()
+        try {
+            val demo = dir.resolve("demo.vmp")
+            invoke("compile", "--source-map", "examples/main.xyj", demo.path)
+            assertEquals("2", invoke("run", "--source-map", demo.path).last())
+            val entry = dir.resolve("start.xyj")
+            entry.writeText("import lib\nfun main(): Int {\n val n = lib.more(41)\n return n\n}")
+            dir.resolve("lib.xyj").writeText("\nfun more(n: Int) = n + 1")
+            for (level in listOf("-O0", "-O1")) {
+                val binary = dir.resolve("mapped$level.vmp")
+                val plain = dir.resolve("plain$level.vmp")
+                val map = dir.resolve(binary.name + ".map")
+                invoke("compile", level, "--source-map", entry.path, binary.path)
+                invoke("compile", level, entry.path, plain.path)
+                assertContentEquals(plain.readBytes(), binary.readBytes())
+                val bytes = binary.readBytes()
+                val assembly = VmSourceMap.read(map, bytes, VmProgram.fromByteArray(bytes))
+                assertEquals("start.xyj", assembly.entryFile)
+                assertTrue(assembly.locals.any { it.name == "n" })
+                assertFalse(map.readText().contains(dir.absolutePath))
+                assertFalse(map.readText().contains("fun main"))
+                assertEquals(listOf("42"), invoke("run", "--source-map", binary.path))
+                if (level == "-O0") {
+                    val debug = invoke("debug", "--source-map", binary.path, stdin = "b :3\nb lib.xyj:2\nq")
+                    assertEquals(2, debug.count { it.startsWith("breakpoints=[") })
+                }
+                val warnings = mutableListOf<String>()
+                val output = mutableListOf<String>()
+                val cli = VmCli({ null }, { output.add(it) }, { warnings.add(it) })
+                val run = listOf("run", "--source-map", binary.path)
+                binary.writeBytes(VmBuilder().push(17).build().toByteArray())
+                cli.execute(run)
+                assertContains(warnings.single(), "does not match")
+                map.writeBytes(map.readBytes().dropLast(1).toByteArray())
+                cli.execute(run)
+                assertContains(warnings.last(), "Corrupt")
+                assertTrue(map.delete())
+                cli.execute(run)
+                assertContains(warnings.last(), "Missing")
+                assertEquals(listOf("17", "17", "17"), output)
             }
         } finally {
             dir.deleteRecursively()

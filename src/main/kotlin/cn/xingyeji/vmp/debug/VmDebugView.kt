@@ -32,7 +32,7 @@ internal class VmDebugView(
         putAll(assembly.constants)
         for ((name, slot) in assembly.globals) put(name, session.inspectGlobal(slot))
         for (local in assembly.locals) {
-            if (pc >= local.fromPc && pc < local.untilPc) put(local.name, locals[local.slot])
+            if (pc >= local.fromPc && pc < local.untilPc && local.slot in locals.indices) put(local.name, locals[local.slot])
         }
     }
 

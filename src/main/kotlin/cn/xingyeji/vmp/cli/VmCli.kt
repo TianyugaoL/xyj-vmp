@@ -12,6 +12,7 @@ import cn.xingyeji.vmp.vm.source.VmsPackages
 import cn.xingyeji.vmp.vm.model.VmArchive
 import cn.xingyeji.vmp.vm.model.VmAssembly
 import cn.xingyeji.vmp.vm.model.VmProgram
+import cn.xingyeji.vmp.vm.model.VmSourceMap
 import cn.xingyeji.vmp.vm.runtime.VmSession
 import java.io.File
 import java.nio.file.Files
@@ -34,7 +35,7 @@ internal class VmCli(
         vmp stdlib --defaults             List functions available without imports
         vmp stdlib --find NAME             Search function names across bundled modules
         vmp assemble <source.vmasm|-> <output.vmp>
-        vmp compile [-O0|-O1] <source.xyj|-> <output.vmp|app.xyjar>  Default -O1
+        vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>  Default -O1
         vmp check [-O0|-O1] <file|-> ...   Validate without running (- reads XYJ)
         vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
         --locals       Also check local slot bounds assuming no integer arguments
@@ -63,6 +64,7 @@ internal class VmCli(
         --verify-locals  Verify stack and local slot bounds using the supplied integers (run only)
         --verify-assigned  Also reject local reads relying on implicit zero initialization (run only)
         --verify-refs  Check stack, local bounds and definite scalar misuse before I/O (run only)
+        --source-map   Write (compile) or read (run/debug) a .vmp.map sidecar for file input
         --stats        Write execution counters to stderr
         --stats-detail Include allocation and collection counters in --stats
         --timeout-ms N Limit active execution time per session (positive milliseconds)
@@ -163,8 +165,10 @@ internal class VmCli(
                 val outputs = if (command == "compile") "<output.vmp> or <app.xyjar>" else "<output.vmp>"
                 val syntax = "vmp $command$flags <source.$extension|-> $outputs"
                 require(command == "compile" || level == null) { "Optimization levels apply only to .xyj source" }
-                require(cleanedArgs.size == first + 2) { "Expected an input and an output file. Usage: $syntax" }
-                val source = cleanedArgs[first]
+                val mapped = command == "compile" && cleanedArgs.getOrNull(first) == "--source-map"
+                val start = if (mapped) first + 1 else first
+                require(cleanedArgs.size == start + 2) { "Expected an input and an output file. Usage: $syntax" }
+                val source = cleanedArgs[start]
                 val validSource = if (command == "compile") isXyjPath(source) else File(source).extension.equals(extension, true)
                 require(source == "-" || validSource) {
                     val hint = if (command == "compile" && File(source).extension.equals("vmasm", true)) {
@@ -172,7 +176,7 @@ internal class VmCli(
                     } else ""
                     "Expected a .$extension input or -, got '$source'.$hint"
                 }
-                val target = File(cleanedArgs[first + 1])
+                val target = File(cleanedArgs[start + 1])
                 val archive = command == "compile" && target.extension.equals("xyjar", true)
                 require(archive || target.extension.equals("vmp", true)) {
                     val formats = if (command == "compile") ".xyjar or .vmp" else ".vmp"
@@ -180,14 +184,33 @@ internal class VmCli(
                 }
                 val targetPath = target.toPath().toAbsolutePath()
                 require(!Files.exists(targetPath)) { "Output already exists: $target" }
-                val compiled = load(source, extension, level)
+                require(!mapped || (!archive && source != "-")) { "--source-map requires .xyj and .vmp files" }
+                val sidecar = targetPath.resolveSibling("${target.name}.map")
+                if (mapped) require(!Files.exists(sidecar)) { "Output already exists: $sidecar" }
+                val compiled = if (mapped) VmCompiler(level != "-O0").compileMapped(File(source))
+                    else load(source, extension, level)
                 val bytes = if (archive) {
                     VmArchive.encode(compiled, if (source == "-") "main.xyj" else File(source).name, level ?: "-O1")
                 } else compiled.program.toByteArray()
                 val temp = Files.createTempFile(targetPath.parent, ".vmp-", ".tmp")
                 try {
                     Files.write(temp, bytes)
-                    Files.move(temp, targetPath)
+                    if (mapped) {
+                        val map = VmSourceMap.encode(compiled, bytes, File(source).name, level ?: "-O1")
+                        val symbols = Files.createTempFile(targetPath.parent, ".map-", ".tmp")
+                        try {
+                            Files.write(symbols, map)
+                            Files.move(symbols, sidecar)
+                        } finally {
+                            Files.deleteIfExists(symbols)
+                        }
+                    }
+                    try {
+                        Files.move(temp, targetPath)
+                    } catch (error: java.io.IOException) {
+                        if (mapped) Files.deleteIfExists(sidecar)
+                        throw error
+                    }
                 } finally {
                     Files.deleteIfExists(temp)
                 }
@@ -225,7 +248,7 @@ internal class VmCli(
             }
             "disassemble" -> disassemble(cleanedArgs)
             "test" -> VmTestRunner(input, output, diag).run(VmOptions(command, cleanedArgs.drop(1)))
-            "run", "debug" -> run(VmOptions(command, cleanedArgs.drop(1)), command == "debug")
+            "run", "debug" -> run(VmOptions(command, cleanedArgs.drop(1)), command == "debug", diag)
             else -> throw IllegalArgumentException(usage)
         }
     }
@@ -287,7 +310,8 @@ internal class VmCli(
     }
 
     private fun load(
-        path: String, stdinType: String = "vmasm", level: String? = null, debug: Boolean = false, sandbox: Boolean = false
+        path: String, stdinType: String = "vmasm", level: String? = null, debug: Boolean = false, sandbox: Boolean = false,
+        mapWarning: ((String) -> Unit)? = null
     ): VmAssembly {
         val file = File(path)
         fun source() = if (path == "-") generateSequence(input).joinToString("\n") else file.readText()
@@ -316,13 +340,22 @@ internal class VmCli(
                 } else {
                     VmProgram.readFile(file)
                 }
-                VmAssembly(VmProgram.fromByteArray(bytes), emptyMap(), emptyList())
+                val program = VmProgram.fromByteArray(bytes)
+                if (mapWarning != null) {
+                    try {
+                        return VmSourceMap.read(File("$path.map"), bytes, program)
+                    } catch (error: Exception) {
+                        if (error !is java.io.IOException && error !is IllegalArgumentException) throw error
+                        mapWarning("Ignoring $path.map: ${error.message ?: "invalid data"}. Using instruction addresses.")
+                    }
+                }
+                VmAssembly(program, emptyMap(), emptyList())
             }
             else -> throw IllegalArgumentException("Expected .xyj, .vmasm or .vmp input, or an .xyjar archive")
         }
     }
 
-    private fun run(options: VmOptions, interactive: Boolean) {
+    private fun run(options: VmOptions, interactive: Boolean, diag: (String) -> Unit) {
         val path = requireNotNull(options.positional.firstOrNull()) { usage }
         require(!interactive || path != "-") { "debug needs a file because stdin is used for commands" }
         require("--xyj" !in options || path == "-") { "--xyj requires - as input" }
@@ -342,7 +375,10 @@ internal class VmCli(
                 require(testName in it.names) { "Unknown test '$testName'" }
             }
         }
-        val assembly = suite?.code ?: load(path, if (vms) "xyj" else "vmasm", level, interactive, options.sandbox)
+        val mapped = "--source-map" in options
+        require(!mapped || path.endsWith(".vmp", true)) { "--source-map requires a .vmp file" }
+        val assembly = suite?.code ?: load(path, if (vms) "xyj" else "vmasm", level, interactive, options.sandbox,
+            if (mapped) diag else null)
         require("--coverage" !in options || assembly.sourceLines.isNotEmpty()) { "--coverage requires source lines" }
         val assigned = "--verify-assigned" in options
         val refs = "--verify-refs" in options

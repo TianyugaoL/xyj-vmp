@@ -30,6 +30,9 @@ class VmCompiler(private val optimize: Boolean = true) {
         return Compiler(sourceUnits(file, sources), optimize, true).compile().copy(sources = sources)
     }
 
+    internal fun compileMapped(file: File) =
+        Compiler(sourceUnits(file), optimize, recordScopes = true).compile()
+
     internal fun compileTests(file: File, debug: Boolean = false): VmsSuite {
         val sources = if (debug) mutableMapOf<String?, String>() else null
         val entries = TestEntries()
@@ -61,7 +64,8 @@ internal class Compiler(
     internal val optimize: Boolean,
     internal val debug: Boolean = false,
     internal val tests: TestEntries? = null,
-    parent: Compiler? = null
+    parent: Compiler? = null,
+    private val recordScopes: Boolean = debug
 ) {
     internal val symbols: Symbols = parent?.symbols ?: Symbols()
 
@@ -640,7 +644,7 @@ internal class Compiler(
     }
 
     internal fun leaveScope(scopeStart: Int) {
-        if (debug) {
+        if (recordScopes) {
             for (slot in scopeStart until locals.size) {
                 val local = locals[slot]
                 if (!local.name.startsWith("@")) builder.endLocal(local.name, slot, local.first)

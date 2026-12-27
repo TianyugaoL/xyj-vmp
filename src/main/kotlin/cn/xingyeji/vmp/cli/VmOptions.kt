@@ -17,7 +17,7 @@ internal class VmOptions(command: String, args: List<String>) {
                 "--verify", "--verify-locals", "--verify-assigned", "--verify-refs"
             )
             else -> setOf("--trace")
-        } + setOf("--stats", "--stats-detail", "--sandbox")
+        } + (if (command == "test") emptySet() else setOf("--source-map")) + setOf("--stats", "--stats-detail", "--sandbox")
         val values = when (command) {
             "test" -> setOf("--filter", "--exact", "--exclude", "--min-coverage")
             "debug" -> setOf("--output", "--test")

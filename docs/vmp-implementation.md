@@ -462,7 +462,7 @@ vmp stdlib [MODULE]
 vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
-vmp compile [-O0|-O1] <source.xyj|-> <output.vmp|app.xyjar>
+vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
 vmp check [-O0|-O1] <file|-> ...
 vmp verify [-O0|-O1] [--locals] [--assigned] [--refs] <file|->
 vmp inspect <file.vmp|app.xyjar>

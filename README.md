@@ -48,6 +48,18 @@ VMP 是 Kotlin/JVM 实现的栈式虚拟机。XYJ 源码使用 `.xyj` 扩展名�
 
 不带参数运行 `vmp` 时，虚拟机会执行内置示例 `(1 + 2) * 3` 并输出 `9`。
 
+## 给字节码附带源码位置
+
+```sh
+vmp compile -O1 --source-map examples/main.xyj demo.vmp
+vmp debug --source-map demo.vmp
+vmp run --source-map --coverage demo.vmp
+```
+
+编译会额外创建 `demo.vmp.map`，记录格式版本、优化级别、字节码 SHA-256、模块相对名称、行号与局部槽作用区间。两份文件都不能已存在。映射不含源码正文，调试器不会根据映射读取磁盘上的源码。优化可能消除局部写入，需要完整变量值时使用 `-O0`。同一字节码可能对应不同源码，分发时请保留同次构建的文件对。
+
+只有显式指定 `--source-map` 才会加载旁置文件。文件缺失、损坏或摘要不匹配时提示原因并回退到指令地址。覆盖率仍要求有效行号。映射上限 16 MiB，仅应加载可信构建生成的映射。
+
 ## 从一个文件开始
 
 [examples/main.xyj](examples/main.xyj) 包含成绩统计程序和四个测试。
