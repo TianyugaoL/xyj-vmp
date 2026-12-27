@@ -35,9 +35,12 @@ internal fun VmAssembly.verifyStackReport(path: String, locals: Boolean, assigne
     return "OK $path reachable=${info.reachableInstructions}/${program.size / 2} maxFrameStack=${info.maxFrameStack}"
 }
 
-internal fun VmFileInfo.report(output: (String) -> Unit) {
+internal fun VmFileInfo.report(output: (String) -> Unit, storage: Boolean = false) {
     output("format=v$version fileBytes=$fileBytes headerBytes=$headerBytes bodyBytes=${fileBytes - headerBytes}")
     output("instructions=$instructions decodedBytes=$decodedBytes shortForms=$shortForms")
+    if (storage) {
+        output("runtimeBodyBytes=$runtimeBodyBytes indexBytes=$indexBytes storageBytes=${runtimeBodyBytes + indexBytes}")
+    }
     val largestFirst = compareByDescending<Map.Entry<*, VmFileInfo.Usage>> { it.value.bytes }
     for ((op, usage) in opcodes.entries.sortedWith(largestFirst.thenBy { it.key.toString() })) {
         output("opcode=$op count=${usage.count} bytes=${usage.bytes} shortForms=${usage.shortForms}")

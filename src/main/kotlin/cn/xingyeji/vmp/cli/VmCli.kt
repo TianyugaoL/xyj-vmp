@@ -42,7 +42,7 @@ internal class VmCli(
         --locals       Also check local slot bounds assuming no integer arguments
         --assigned     Include --locals and require arguments or stores before local reads
         --refs         Include --locals and reject definite scalars used as heap references
-        vmp inspect <file.vmp|app.xyjar>   Show encoded sizes and opcode counts without running
+        vmp inspect [--storage] <file.vmp|app.xyjar>   Show encoded sizes and opcode counts without running
         vmp protect <input> <output> 'pkg.Class#method(II)I' ...   Virtualize static methods and lambda bodies in a JAR or DEX
         vmp protect list <input> [pkg.Class]   Show compatible methods and reasons for skipping others
         vmp protect --help                Show all DEX/JAR protection commands
@@ -239,16 +239,17 @@ internal class VmCli(
                 output(load(path, level = optimization).verifyStackReport(path, locals, assigned, refs))
             }
             "inspect" -> {
-                require(cleanedArgs.size == 2 && File(cleanedArgs[1]).extension.lowercase() in setOf("vmp", "xyjar")) {
-                    "Usage: vmp inspect <file.vmp> or <app.xyjar>"
+                val storage = cleanedArgs.getOrNull(1) == "--storage"
+                val file = File(cleanedArgs.last())
+                require(cleanedArgs.size == (if (storage) 3 else 2) && file.extension.lowercase() in setOf("vmp", "xyjar")) {
+                    "Usage: vmp inspect [--storage] <file.vmp> or <app.xyjar>"
                 }
-                val file = File(cleanedArgs[1])
                 if (file.extension.equals("xyjar", true)) {
-                    val image = VmArchive.read(file)
+                    val (image, info) = VmArchive.inspect(file)
                     output("XYJ v1 entry=main optimization=${image.level} functions=${image.assembly.program.functions.size}")
                     image.modules.forEach { output("module $it") }
-                    VmProgram.inspect(image.assembly.program.toByteArray()).report(output)
-                } else VmProgram.inspect(VmProgram.readFile(file)).report(output)
+                    info.report(output, storage)
+                } else VmProgram.inspect(VmProgram.readFile(file)).report(output, storage)
             }
             "protect" -> {
                 if (cleanedArgs.getOrNull(1) == "check") checkFiles(cleanedArgs.drop(2), artifactsOnly = true, diag = diag)

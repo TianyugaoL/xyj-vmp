@@ -69,7 +69,13 @@ internal object VmArchive {
         return bytes.toByteArray()
     }
 
-    fun read(file: File, maxBytes: Long = LIMIT.toLong(), maxWords: Int = Int.MAX_VALUE): Image {
+    fun read(file: File, maxBytes: Long = LIMIT.toLong(), maxWords: Int = Int.MAX_VALUE): Image =
+        readCode(file, maxBytes, maxWords) { image, _ -> image }
+
+    fun inspect(file: File): Pair<Image, VmFileInfo> =
+        readCode(file, LIMIT.toLong(), Int.MAX_VALUE) { image, code -> image to VmProgram.inspect(code) }
+
+    private fun <T> readCode(file: File, maxBytes: Long, maxWords: Int, result: (Image, ByteArray) -> T): T {
         require(file.isFile && file.length() <= maxBytes) { "Invalid or oversized XYJ archive: $file" }
         return ZipFile(file).use { zip ->
             require(zip.size() == 3) { "Expected three XYJ archive entries" }
@@ -88,7 +94,7 @@ internal object VmArchive {
             val code = readEntry(CODE)
             require(code.size >= 16 && ByteBuffer.wrap(code).getInt(8) in 1..maxWords) { "Invalid XYJ program size" }
             val program = VmProgram.fromByteArray(code)
-            readSymbols(readEntry(SYMBOLS), program, crc(code).toInt(), level)
+            result(readSymbols(readEntry(SYMBOLS), program, crc(code).toInt(), level), code)
         }
     }
 

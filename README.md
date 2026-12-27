@@ -97,11 +97,13 @@ fun main() {
 
 ```powershell
 .\vmp.bat compile -O1 examples/main.xyj build/main.vmp
-.\vmp.bat inspect build/main.vmp
+.\vmp.bat inspect --storage build/main.vmp
 .\vmp.bat verify build/main.vmp
 .\vmp.bat disassemble --bytes build/main.vmp
 .\vmp.bat run --verify build/main.vmp
 ```
+
+`inspect --storage` 在原有统计中增加运行时指令正文 `runtimeBodyBytes`、偏移索引 `indexBytes` 和两者之和 `storageBytes`，也可用于 `.xyjar` 中的主程序。统计只包含这三组数组的有效载荷，不含 JVM 对象头、加载时临时副本、调试信息或会话缓存。省略选项可沿用原有输出格式。
 
 `compile` 需要源文件和输出文件两个路径。`-O0` 关闭优化，`-O1` 开启优化。新文件统一写入 v3，常用指令采用单字节短码，其他指令按需携带变长操作数。可读取 v1 和 v2，重新写入时使用 v3。`disassemble --bytes` 直接解析文件，显示偏移、原始字节与逻辑地址。`run --trace` 在运行失败时附上调用栈。逐步查看执行过程请用 `debug`。
 

@@ -27,6 +27,9 @@ class BytecodeTest {
             assertEquals(index + 1, info.version)
             assertEquals(4, info.instructions)
             assertEquals(32L, info.decodedBytes)
+            assertEquals(listOf(6L, 7L, 6L)[index], info.runtimeBodyBytes)
+            assertEquals(8L, info.indexBytes)
+            assertEquals(VmProgram.fromByteArray(file).encodedSize!!.toLong(), info.runtimeBodyBytes)
             assertEquals(listOf(0, 0, 1)[index], info.shortForms)
             assertEquals(2, info.opcodes.getValue(VmCode.PUSH).count)
             assertEquals(listOf(16, 5, 4)[index], info.opcodes.getValue(VmCode.PUSH).bytes)
@@ -36,6 +39,19 @@ class BytecodeTest {
             assertEquals(listOf(3, -1, 3, 64, 1, 0, 0, 0), program.words)
             assertEquals(63, vm.run(program))
             assertEquals(program.words, VmProgram.fromByteArray(program.toByteArray()).words)
+        }
+    }
+
+    @Test fun storageMatchesLoadedProgramsAcrossIndexBlockBoundaries() {
+        for (count in listOf(1, 31, 32, 33, 64, 65)) {
+            val code = VmAssembler().assemble("PUSH -2147483648\n".repeat(count - 1) + "RET")
+            for (bytes in listOf(code.toByteArray(), code.toLegacyByteArray())) {
+                val info = VmProgram.inspect(bytes)
+                assertEquals(count, info.instructions)
+                assertEquals(count + 4L * ((count + 31) / 32), info.indexBytes)
+                assertEquals(6L * (count - 1) + 1, info.runtimeBodyBytes)
+                assertEquals(VmProgram.fromByteArray(bytes).encodedSize!!.toLong(), info.runtimeBodyBytes)
+            }
         }
     }
 

@@ -10,6 +10,9 @@ internal fun interface EncodedInstructionVisitor {
     fun visit(pc: Int, op: VmCode, operand: Int, offset: Int, length: Int)
 }
 
+private const val BLOCK_INSTRUCTIONS = 32
+private fun blockCount(instructions: Int) = (instructions + BLOCK_INSTRUCTIONS - 1) / BLOCK_INSTRUCTIONS
+
 internal class VmFileInfo(
     val version: Int,
     val fileBytes: Int,
@@ -19,6 +22,8 @@ internal class VmFileInfo(
     class Usage(var count: Int = 0, var bytes: Int = 0, var shortForms: Int = 0)
 
     val opcodes = EnumMap<VmCode, Usage>(VmCode::class.java)
+    var runtimeBodyBytes = 0L
+    val indexBytes get() = instructions.toLong() + blockCount(instructions) * Int.SIZE_BYTES.toLong()
     val decodedBytes get() = instructions * 2L * Int.SIZE_BYTES
     val shortForms get() = opcodes.values.sumOf { it.shortForms }
 }
@@ -51,19 +56,19 @@ class VmProgram private constructor(
 
     // Logical PCs stay stable across encodings. A block spans at most 32 * 6 bytes.
     private class Packed(val body: ByteArray, override val size: Int) : Storage {
-        private val blocks = IntArray((size / 2 + 31) / 32)
+        private val blocks = IntArray(blockCount(size / 2))
         private val offsets = ByteArray(size / 2)
         var canonical = true
 
         fun index(pc: Int, offset: Int) {
             val i = pc / 2
-            if (i % 32 == 0) blocks[i / 32] = offset
-            offsets[i] = (offset - blocks[i / 32]).toByte()
+            if (i % BLOCK_INSTRUCTIONS == 0) blocks[i / BLOCK_INSTRUCTIONS] = offset
+            offsets[i] = (offset - blocks[i / BLOCK_INSTRUCTIONS]).toByte()
         }
 
         override fun read(pc: Int): VmInstruction {
             val i = pc / 2
-            var offset = blocks[i / 32] + (offsets[i].toInt() and 0xff)
+            var offset = blocks[i / BLOCK_INSTRUCTIONS] + (offsets[i].toInt() and 0xff)
             val opcode = body[offset++].toInt() and 0xff
             val form = byByte[opcode]
             if (form != null) return VmInstruction(form.op.code, form.operand(opcode, pc))
@@ -139,12 +144,7 @@ class VmProgram private constructor(
             val instruction = code.read(pc)
             val op = VmCode.fromCode(instruction.opcode)!!
             val operand = instruction.operand
-            length = Math.addExact(length, 1)
-            if (op.hasOperand) {
-                if (fileOpcode(op, operand, pc) != op.code) continue
-                val bits = Int.SIZE_BITS - encodedOperand(op, operand).countLeadingZeroBits()
-                length = Math.addExact(length, maxOf(1, (bits + 6) / 7))
-            }
+            length = Math.addExact(length, packedLength(op, operand, pc))
         }
         val packed = Packed(ByteArray(length), size)
         val buffer = ByteBuffer.wrap(packed.body)
@@ -247,6 +247,12 @@ class VmProgram private constructor(
             }
         }
 
+        private fun packedLength(op: VmCode, operand: Int, pc: Int): Int {
+            if (!op.hasOperand || fileOpcode(op, operand, pc) != op.code) return 1
+            val bits = Int.SIZE_BITS - encodedOperand(op, operand).countLeadingZeroBits()
+            return 1 + maxOf(1, (bits + 6) / 7)
+        }
+
         private fun fileOpcode(op: VmCode, operand: Int, pc: Int): Int {
             val form = byOpcode[op.code] ?: return op.code
             val value = if (op.isBranch) (operand - pc) / 2 else operand
@@ -332,7 +338,9 @@ class VmProgram private constructor(
             val buffer = ByteBuffer.wrap(bytes)
             val header = readHeader(buffer)
             val info = VmFileInfo(header.version, bytes.size, HEADER, header.count / 2)
-            readInstructions(buffer, header) { _, op, _, size, shortForm ->
+            readInstructions(buffer, header) { pc, op, operand, size, shortForm ->
+                // Only v1 is repacked on load. Preserve even noncanonical v2/v3 lengths.
+                info.runtimeBodyBytes += if (header.version == LEGACY) packedLength(op, operand, pc) else size
                 val usage = info.opcodes.getOrPut(op) { VmFileInfo.Usage() }
                 usage.count++
                 usage.bytes += size

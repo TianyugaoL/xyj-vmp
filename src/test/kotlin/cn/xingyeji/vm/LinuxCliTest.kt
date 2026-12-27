@@ -38,6 +38,9 @@ class LinuxCliTest {
                 val info = invoke("inspect", app.path)
                 assertContains(info.first(), if (app == plain) "-O0" else "-O1")
                 assertContains(info, "module math.xyj")
+                val detailed = invoke("inspect", "--storage", app.path)
+                assertEquals(info, detailed.filterNot { it.startsWith("runtimeBodyBytes=") })
+                assertEquals(1, detailed.count { it.startsWith("runtimeBodyBytes=") })
                 assertContains(invoke("disassemble", "--bytes", app.path).single(), "add")
                 invoke("verify", app.path)
                 assertEquals(listOf("42"), invoke("run", "--sandbox", app.path))
@@ -362,6 +365,8 @@ class LinuxCliTest {
                 "opcode=ADD count=1 bytes=1 shortForms=0",
                 "opcode=RET count=1 bytes=1 shortForms=0"
             ), invoke("inspect", file.path))
+            assertContains(invoke("inspect", "--storage", file.path),
+                "runtimeBodyBytes=5 indexBytes=8 storageBytes=13")
             assertContentEquals(bytes, file.readBytes())
             file.writeBytes(bytes.copyOf().also { it[16] = 0 })
             val lines = mutableListOf<String>()
