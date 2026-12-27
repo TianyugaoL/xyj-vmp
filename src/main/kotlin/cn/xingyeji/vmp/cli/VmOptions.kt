@@ -11,9 +11,9 @@ internal class VmOptions(command: String, args: List<String>) {
 
     init {
         val flags = when (command) {
-            "test" -> setOf("--list", "--fail-fast", "--verbose", "--check-heap", "--coverage")
+            "test" -> setOf("--list", "--fail-fast", "--verbose", "--check-heap", "--coverage", "--coverage-detail")
             "run" -> setOf(
-                "--quiet", "--xyj", "--check-heap", "--coverage", "--trace",
+                "--quiet", "--xyj", "--check-heap", "--coverage", "--coverage-detail", "--trace",
                 "--verify", "--verify-locals", "--verify-assigned", "--verify-refs"
             )
             else -> setOf("--trace")
@@ -60,6 +60,7 @@ internal class VmOptions(command: String, args: List<String>) {
         options["--diagnostics"]?.let {
             require(it == "text" || it == "jsonl") { "--diagnostics requires 'text' or 'jsonl'" }
         }
+        if ("--coverage-detail" in options) options["--coverage"] = ""
         if ("--stats-detail" in options) options["--stats"] = ""
         level = optimization
         positional = args.drop(index)

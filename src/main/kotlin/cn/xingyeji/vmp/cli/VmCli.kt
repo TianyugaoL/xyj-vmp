@@ -70,6 +70,7 @@ internal class VmCli(
         --timeout-ms N Limit active execution time per session (positive milliseconds)
         --trace        Include a call stack on failure (run/debug)
         --diagnostics=jsonl  Emit structured JSONL error diagnostics to stderr
+        --coverage-detail  Add function and conditional edge counts to line coverage
         --coverage     Report source lines hit and missed (run/test, defaults to -O0 for XYJ)
         --check-heap   Fail if arrays remain after return (run/test)
         test options:  --list, --filter TEXT or --exact NAME, --exclude TEXT, --fail-fast, --verbose
@@ -419,7 +420,7 @@ internal class VmCli(
         session: VmSession, assembly: VmAssembly, path: String, interactive: Boolean, options: VmOptions,
         diag: (String) -> Unit
     ) {
-        val coverage = if ("--coverage" in options) VmCoverage(assembly, path) else null
+        val coverage = if ("--coverage" in options) VmCoverage(assembly, path, detail = "--coverage-detail" in options) else null
         if (interactive || "--check-heap" in options) session.trackAllocations()
         val start = System.nanoTime()
         try {

@@ -192,6 +192,30 @@ class LinuxCliTest {
     private val source = "src/test/fixtures/recursive-sum.vmasm"
     private val reverse = "src/test/fixtures/reverse.vmasm"
 
+    @Test fun edgeCoverageDistinguishesBranchesOnOneLineAndMergesTestSessions() {
+        val messages = mutableListOf<String>()
+        val source = """
+            fun choose(n: Int): Int { if (n < 0) { return 1; } if (n == 0) { return 2; } return 3; }
+            fun test_negative() { assertEq(1, choose(-1)) }
+            fun test_zero() { assertEq(2, choose(0)) }
+            fun test_positive() { assertEq(3, choose(1)) }
+        """.trimIndent()
+        fun report(vararg args: String): List<String> {
+            messages.clear()
+            val input = source.lineSequence().iterator()
+            VmCli({ if (input.hasNext()) input.next() else null }, {}, { messages.add(it) })
+                .execute(listOf("test", *args, "-"))
+            return messages.toList()
+        }
+        val ordinary = report("--coverage")
+        val full = report("--coverage-detail")
+        assertEquals(ordinary, full.dropLast(1))
+        assertContains(full.last(), "functions=1/1 branches=4/4 missedEdges=-")
+        val subset = report("--coverage-detail", "--exact", "test_negative")
+        assertContains(subset.last(), "branches=1/4")
+        assertContains(subset.last(), "->")
+    }
+
     @Test fun detailedStatsCountCollectionsAndPreserveOrdinaryCounters() {
         val log = mutableListOf<String>()
         val cli = VmCli({ null }, {}, { log.add(it) })

@@ -62,7 +62,9 @@ internal class VmTestRunner(
                 (exact == null || name == exact) && filter in name && (exclude == null || exclude !in name)
             }
             if (selected.isEmpty()) continue
-            val coverage = if (!list && "--coverage" in options) VmCoverage(suite.code, path, suite.names) else null
+            val coverage = if (!list && "--coverage" in options) {
+                VmCoverage(suite.code, path, suite.names, "--coverage-detail" in options)
+            } else null
             for (name in selected) {
                 matched++
                 val id = "$path::$name"

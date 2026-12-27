@@ -253,9 +253,15 @@ class VmSession internal constructor(
     }
 
     // Coverage needs individual PCs, so only the opt-in runner takes the single-instruction path.
-    internal fun finishWithCoverage(visited: BooleanArray): Int = timed {
+    internal fun finishWithCoverage(visited: BooleanArray, edges: ByteArray? = null): Int = timed {
         while (result == null) {
+            val before = pc
             executeObserved(visited)
+            if (edges != null) {
+                val index = before / 2
+                val edge = if (pc == before + 2) 1 else 2
+                edges[index] = (edges[index].toInt() or edge).toByte()
+            }
         }
         checkNotNull(result)
     }

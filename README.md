@@ -111,6 +111,7 @@ fun main() {
 - `verify --locals` 还会检查每条可达路径上的局部槽读写，按入口没有整数参数计算。若程序需要从命令行取得参数，用 `run --verify-locals` 按实际整数参数个数检查。它包含栈验证，失败时不会打开程序的输入输出文件。
 - `verify --refs` 和 `run --verify-refs` 会检查局部槽边界，并拒绝把明确的整数等标量用作堆引用。检查会沿直接调用追踪参数和返回值。可与赋值检查组合，例如 `vmp verify --refs --assigned examples/main.xyj`。
 - `verify --assigned` 和 `run --verify-assigned` 在边界检查基础上，要求每次读取局部槽之前，所有可达路径都已通过参数或 `STORE` 写入该槽。程序有意依赖默认零值时，继续使用 `--locals` 或 `--verify-locals`。
+- `vmp test --coverage-detail examples/main.xyj` 或 `vmp run --coverage-detail examples/main.xyj` 保留原行覆盖报告，另列函数入口和条件边。函数不计标准库、测试入口和内部辅助函数，缺函数表时显示 `unknown`。分支按实际生成的条件跳转地址和不同后继地址计数，短路表达式、同一行的多个判断和 `switch` 按各自生成的边累计。最多列出 50 条未命中边。`--min-coverage` 仍只看行覆盖。
 - `run`、`debug` 和 `test` 都支持 `--timeout-ms 5000`。每个会话或测试独立累计执行时间，断点等待期间暂停计时。每次恢复执行及随后约每 256 条指令检查一次，合并执行最多延后 4 条。阻塞输入和宿主回调要等返回后才能检查超时。
 - `vmp run --stats-detail examples/main.xyj` 在原统计后追加累计分配槽数 `allocatedSlots`、回收次数 `collections`、回收槽数 `reclaimedSlots`、回收后存活对象数量峰值 `liveObjectsPeak` 和回收耗时 `collectionNs`。显式释放和退出清空不计入回收。`heapPeak` 包括尚未回收的槽。调试和测试也可使用此选项。
 - 用 `vmp run --diagnostics=jsonl --max-steps 1 examples/main.xyj` 查看结构化故障。配额错误含 `code=VMP_RESOURCE`、资源、已用量、请求量、上限、单位、来源和可调整选项。显式参数优先于沙箱默认值。程序输出仍走标准输出。
