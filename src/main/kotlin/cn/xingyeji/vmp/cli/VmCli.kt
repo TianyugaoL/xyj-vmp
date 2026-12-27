@@ -6,6 +6,7 @@ import cn.xingyeji.vmp.report.*
 import cn.xingyeji.vmp.vm.assembly.VmAssembler
 import cn.xingyeji.vmp.vm.assembly.VmDisassembler
 import cn.xingyeji.vmp.vm.compiler.VmCompiler
+import cn.xingyeji.vmp.vm.source.bufferSymbols
 import cn.xingyeji.vmp.vm.source.isXyjPath
 import cn.xingyeji.vmp.vm.source.VmsLibrary
 import cn.xingyeji.vmp.vm.source.VmsPackages
@@ -124,12 +125,18 @@ internal class VmCli(
             }
             "pkg" -> VmsPackages(File(".").toPath().toRealPath()).command(cleanedArgs.drop(1), output)
             "check-buffer" -> {
-                require(cleanedArgs.size == 2 || cleanedArgs.size in 3..4 && cleanedArgs[2] == "--imports") { usage }
+                require(cleanedArgs.size == 2 || cleanedArgs.size in 3..4 && cleanedArgs[2] in setOf("--imports", "--symbols")) { usage }
                 val file = File(cleanedArgs[1]).absoluteFile
                 val root = cleanedArgs.getOrNull(3)?.let(::File) ?: file.parentFile
                 val source = generateSequence(input).joinToString("\n")
                 if (cleanedArgs.size == 2) VmCompiler(false).checkBuffer(file, source)
-                else VmCompiler(false).checkBuffer(file, source, root) { visible, declaration ->
+                else VmCompiler(false).checkBuffer(file, source, root, onTokens = { tokens ->
+                    if (cleanedArgs[2] == "--symbols") {
+                        bufferSymbols(tokens) { kind, start, name ->
+                            output(listOf("@", kind, start.line, start.column, name.line, name.column, name.text).joinToString("\t"))
+                        }
+                    }
+                }) { visible, declaration ->
                     val path = root.resolve(checkNotNull(declaration.file)).toPath().toUri().toASCIIString()
                     output(listOf(visible, path, declaration.line, declaration.column, declaration.text).joinToString("\t"))
                 }

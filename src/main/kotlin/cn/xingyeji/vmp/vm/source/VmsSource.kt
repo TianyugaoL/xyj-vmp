@@ -185,13 +185,16 @@ internal fun dependencyGraph(entry: File, output: (String) -> Unit) {
 }
 
 internal fun bufferUnits(
-    entry: File, source: String, projectRoot: File, onImport: ((String, Token) -> Unit)? = null
+    entry: File, source: String, projectRoot: File, onImport: ((String, Token) -> Unit)? = null,
+    onTokens: ((List<Token>) -> Unit)? = null
 ): List<List<Token>> {
     val file = entry.absoluteFile
     val root = projectRoot.toPath().toRealPath()
     val path = file.parentFile.toPath().toRealPath().resolve(file.name)
     require(path.startsWith(root)) { "Buffer is outside the project directory" }
-    return resolveUnits(path, tokenize(source), root = root, onImport = onImport)
+    val tokens = tokenize(source)
+    onTokens?.invoke(tokens)
+    return resolveUnits(path, tokens, root = root, onImport = onImport)
 }
 
 /** Only file-backed units may import from disk. Bundled modules use a fixed resource list. */

@@ -19,6 +19,19 @@ class ToolingTest {
         }
     }
 
+    @Test fun editorSymbolsUseCompilerColumnsAndSkipCommentAndStringContents() = inTempDir { dir ->
+        val entry = dir.resolve("main.xyj")
+        val buffer = """
+            /* fun hidden() {} */
+            fun <T> identity(x: T): T = x
+            fun main() { println("🌍 val fake"); val n = 7; return identity(n) }
+        """.trimIndent()
+        val lines = runCli("check-buffer", entry.path, "--symbols", dir.path, input = buffer)
+        val row = buffer.lines().last()
+        assertEquals(listOf("identity", "main", "{", "n", "}"), lines.map { it.substringAfterLast('\t') })
+        assertContains(lines, "@\tval\t3\t" + (row.indexOf("val n") + 1) + "\t3\t" + (row.indexOf("n =") + 1) + "\tn")
+    }
+
     @Test fun xyjSourcesCompileAndOldExtensionsRequireMigration() = inTempDir { dir ->
         val file = dir.resolve("main.xyj")
         val module = dir.resolve("math.XYJ")

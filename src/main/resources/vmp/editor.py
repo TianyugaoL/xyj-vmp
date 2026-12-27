@@ -224,56 +224,54 @@ def local_path(uri):
     return Path(url2pathname(urlsplit(uri).path))
 
 
-def diagnostics(uri, source, imports, root):
-    result = subprocess.run(COMPILER + ["check-buffer", local_path(uri), "--imports", root], input=source, capture_output=True,
+def diagnostics(uri, source, imports, root, declarations):
+    result = subprocess.run(COMPILER + ["--diagnostics=jsonl", "check-buffer", local_path(uri), "--symbols", root], input=source, capture_output=True,
                             encoding="utf-8", timeout=20)
     # The compiler resolves paths, aliases and visibility even while the body is incomplete.
     for line in result.stdout.splitlines():
+        if line.startswith("@\t"):
+            _, kind, start_row, start_col, row, column, name = line.split("\t")
+            declarations.append((kind, int(start_row) - 1, int(start_col) - 1, int(row) - 1, int(column) - 1, name))
+            continue
         visible, target, row, column, name = line.split("\t")
         imports[visible] = {"uri": target, "range": span(int(row) - 1, int(column) - 1, len(name))}
     if result.returncode == 0:
         return []
-    message = result.stderr.strip()
+    try:
+        issue = json.loads(result.stderr)
+    except json.JSONDecodeError:
+        issue = {"message": result.stderr.strip()}
+    message = issue["message"]
     if "Missing fun main in entry file" in message or "No test_ functions" in message:
         return []
-    match = re.search(r"vmp: Line (\d+), column (\d+):", message)
-    row, col = (int(match[1]) - 1, int(match[2]) - 1) if match else (0, 0)
-    return [{"range": span(row, col, 1), "severity": 1, "source": "xyj", "message": message}]
+    row, col = issue.get("line", 1) - 1, issue.get("column", 1) - 1
+    return [{"range": span(row, col, 1), "severity": 1, "source": "xyj",
+             "code": issue.get("code", "VMP_COMPILE"), "message": message}]
 
 
-def symbols(source, position=None):
+def symbols(source, declarations, position=None):
     kinds = {"class": 5, "struct": 23, "enum": 10, "fun": 12, "let": 13, "var": 13, "val": 14, "const": 14, "global": 13}
-    try:
-        masked = "".join(re.sub(r"[^\n]", " ", part) if part.startswith(("#", "//", "/*", "'", '"', 'f"'))
-                         else part for part in pieces(source))
-    except ValueError:
-        masked = source
-    original = source.split("\n")
-    # Each block gets its own symbol table. Leaving it restores the outer bindings.
+    lines = source.split("\n")
     scopes = [{}]
     visible = None
-    pattern = r"[{}]|\b(fun|struct|class|enum|let|const|global|val|var)\s+(?:<[^>]+>\s*)?([a-zA-Z_]\w*)"
-    for row, line in enumerate(masked.split("\n")):
-        for match in re.finditer(pattern, line):
-            offset = match.start(2) if match[2] else match.start()
-            col = utf16(original[row][:offset])
-            before = position is None or (row, col) <= (position["line"], position["character"])
-            if not before and visible is None:
-                visible = scopes.copy()
-            if match[0] == "{":
-                scopes.append({})
-            elif match[0] == "}":
-                if len(scopes) > 1:
-                    scopes.pop()
-            elif position is None or len(scopes) == 1 or before:
-                name = match[2]
-                bounds = span(row, col, len(name))
-                detail = re.split(r"[;{]", line[match.start():], 1)[0].strip()
-                item = {"name": name, "kind": kinds[match[1]], "range": bounds, "selectionRange": bounds, "detail": detail}
-                if position is None:
-                    yield item
-                else:
-                    scopes[-1][name] = item
+    for kind, start_row, start_col, row, col, name in declarations:
+        before = position is None or (row, col) <= (position["line"], position["character"])
+        if not before and visible is None:
+            visible = scopes.copy()
+        if kind == "{":
+            scopes.append({})
+        elif kind == "}":
+            if len(scopes) > 1:
+                scopes.pop()
+        elif position is None or len(scopes) == 1 or before:
+            bounds = span(row, col, utf16(name))
+            text = lines[start_row].encode("utf-16-le")[2 * start_col:].decode("utf-16-le")
+            detail = re.split(r"[;{]", text, 1)[0].strip()
+            item = {"name": name, "kind": kinds[kind], "range": bounds, "selectionRange": bounds, "detail": detail}
+            if position is None:
+                yield item
+            else:
+                scopes[-1][name] = item
     if position is not None:
         for scope in reversed(visible or scopes):
             yield from scope.values()
@@ -306,19 +304,20 @@ def answer(method, params, documents):
             imports = {}
             path = local_path(uri)
             # Inherit only a root that has already resolved this file as a dependency.
-            root = next((base for _, refs, base in documents.values()
+            root = next((base for _, refs, base, _ in documents.values()
                          if any(local_path(ref["uri"]) == path for ref in refs.values())), path.parent)
-            documents[uri] = source, imports, root
-            issues = diagnostics(uri, source, imports, root)
+            declarations = []
+            documents[uri] = source, imports, root, declarations
+            issues = diagnostics(uri, source, imports, root, declarations)
         send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": issues}})
         return None
-    source, imports, _ = documents[uri]
+    source, imports, _, declarations = documents[uri]
     lines = source.split("\n")
     if method.endswith("/formatting"):
         bounds = span(0, 0, 0)
         bounds["end"] = {"line": len(lines) - 1, "character": utf16(lines[-1])}
         return [{"range": bounds, "newText": format_text(source)}]
-    entries = list(symbols(source, params.get("position")))
+    entries = list(symbols(source, declarations, params.get("position")))
     if method.endswith("/documentSymbol"):
         return entries
     if method.endswith("/completion"):

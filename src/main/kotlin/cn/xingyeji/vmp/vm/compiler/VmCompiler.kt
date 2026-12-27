@@ -18,9 +18,9 @@ class VmCompiler(private val optimize: Boolean = true) {
 
     internal fun checkBuffer(
         file: File, source: String, projectRoot: File = file.absoluteFile.parentFile,
-        onImport: ((String, Token) -> Unit)? = null
+        onTokens: ((List<Token>) -> Unit)? = null, onImport: ((String, Token) -> Unit)? = null
     ) {
-        Compiler(bufferUnits(file, source, projectRoot, onImport), optimize).compile()
+        Compiler(bufferUnits(file, source, projectRoot, onImport, onTokens), optimize).compile()
     }
 
     internal fun compileWithSource(source: String) = Compiler(sourceUnits(source), optimize).compile()
