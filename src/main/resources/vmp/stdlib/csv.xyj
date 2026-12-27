@@ -31,7 +31,7 @@ fun _csvScan(text, quoted) {
     return quoted ? -1 : fields;
 }
 
-fun csvValid(text) {
+fun csvValid(text: String): Bool {
     return _csvScan(text, false) > 0;
 }
 
@@ -103,7 +103,7 @@ fun csvRead() {
     return csvParse(record);
 }
 
-fun csvColumn(header, name) {
+fun csvColumn(header: Array, name: String): Int {
     for (const i, field in header) {
         if (arrayEquals(field, name)) { return i; }
     }

@@ -17,6 +17,17 @@ class StandardLibraryTest {
         }
     }
 
+    @Test fun typedLibraryBoundariesRejectKnownScalarArguments() {
+        for (call in listOf("binarySearch(1, 2)", "startsWith(7, 8)", "endsWith(1, 0)", "csvValid(7)", "csvColumn(2, 3)")) {
+            for (optimize in listOf(false, true)) {
+                val error = assertFailsWith<IllegalArgumentException>(call) {
+                    VmCompiler(optimize).compile("fun main() { val answer = $call; return 0; }")
+                }
+                assertContains(error.message.orEmpty(), "got Int")
+            }
+        }
+    }
+
     @Test fun numericBoundaries() {
         both("""
             import "std:math";

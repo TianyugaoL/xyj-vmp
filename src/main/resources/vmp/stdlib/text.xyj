@@ -1,7 +1,7 @@
 import "std:array";
 
 // Indices are Unicode code point offsets. No normalization is performed.
-fun startsWith(text, prefix) {
+fun startsWith(text: String, prefix: String): Bool {
     if (len(prefix) > len(text)) { return false; }
     for (let i = 0; i < len(prefix); i++) {
         if (text[i] != prefix[i]) { return false; }
@@ -9,7 +9,7 @@ fun startsWith(text, prefix) {
     return true;
 }
 
-fun endsWith(text, suffix) {
+fun endsWith(text: String, suffix: String): Bool {
     let start = len(text) - len(suffix);
     if (start < 0) { return false; }
     for (let i = 0; i < len(suffix); i++) {

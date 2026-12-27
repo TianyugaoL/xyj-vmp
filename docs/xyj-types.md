@@ -110,3 +110,7 @@ fmt 默认输出到标准输出，支持用 - 读取标准输入。--write 原�
 在[账本示例](../examples/ledger/README.md)中，入口为 `examples/ledger/main.xyj`，金额模块为 `core/money.xyj`。将编辑器的 LSP 启动命令设为 `vmp lsp`，使用标准输入输出、文件 URI、UTF-16 位置和全文同步。打开和修改文档时对内存中的文本执行编译检查，依赖从磁盘读取。每次检查启动一个短生命周期 JVM，最多等待 20 秒，报告首个错误。
 
 先打开项目入口，再打开其直接引用的模块，编辑器将沿用入口目录。输入 `money.` 可以补全该模块的公开成员。对按名导入的函数或别名可悬停查看声明、跳转到定义。文档符号列表只列出当前文件的声明。修改依赖后请先保存，再重新检查引用方。局部同名遮蔽仍可能影响跳转结果。调试器表达式仍按 32 位槽读取。
+
+## 标准库调用边界
+
+`startsWith`、`endsWith` 的两个参数及 `csvValid` 的输入要求字符串，返回 `Bool`。`binarySearch(a: Array, value: Int)` 和 `csvColumn(header: Array, name: String)` 返回 `Int`。数组形参保留未标注元素的空数组和动态 CSV 行的兼容性，调用方应分别提供已排序整数和字符串字段。已知的标量误用会在调用点报错。CSV 流式处理见 `examples/ledger/main.xyj`，记录可跨物理行。

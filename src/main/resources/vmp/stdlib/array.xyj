@@ -105,7 +105,7 @@ fun sort(a) {
 }
 
 // On sorted input, return the first matching index, or -1 if absent.
-fun binarySearch(a, value) {
+fun binarySearch(a: Array, value: Int): Int {
     let low = 0;
     let high = len(a);
     while (low < high) {
