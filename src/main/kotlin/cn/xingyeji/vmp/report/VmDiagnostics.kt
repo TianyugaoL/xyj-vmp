@@ -5,9 +5,15 @@ internal object VmDiagnostics {
     private val lineColPattern = Regex("""^(?:([^\n]+?):\s*)?Line (\d+), column (\d+):\s*(.+)$""", RegexOption.DOT_MATCHES_ALL)
     private val faultPattern = Regex("""^(.+?)(?::(\d+))?\s+pc=(\d+)\s+\S+\s+steps=(\d+):\s*(.+)$""", RegexOption.DOT_MATCHES_ALL)
 
+    private val quota = Regex(
+        """ resource=(stack|heap|steps|callDepth) used=(\d+) requested=(\d+) limit=(\d+) unit=(\w+) source=(\w+) option=(--[a-z-]+)"""
+    )
+
     fun classify(message: String, command: String?): String {
         val lower = message.lowercase()
         return when {
+            lower.startsWith("steps=") || " stackPeak=" in message -> "stats"
+            message.startsWith("COVERAGE ") -> "coverage"
             "execution timeout" in lower -> "timeout"
             "execution cancelled" in lower -> "cancelled"
             "steps limit" in lower || "stack overflow" in lower || "heap limit" in lower ||
@@ -37,6 +43,14 @@ internal object VmDiagnostics {
         append('{')
         append("\"category\":").append(quote(category))
         append(",\"message\":").append(quote(message))
+        append(",\"code\":").append(quote("VMP_" + category.uppercase()))
+        if (category == "resource") quota.find(message)?.destructured?.let { (kind, used, request, limit, unit, source, option) ->
+            append(",\"resource\":").append(quote(kind))
+            append(",\"used\":$used,\"requested\":$request,\"limit\":$limit")
+            append(",\"unit\":").append(quote(unit))
+            append(",\"source\":").append(quote(source))
+            append(",\"option\":").append(quote(option))
+        }
         if (file != null) append(",\"file\":").append(quote(file))
         if (line != null) append(",\"line\":").append(line)
         if (column != null) append(",\"column\":").append(column)

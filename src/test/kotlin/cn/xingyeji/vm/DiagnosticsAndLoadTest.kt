@@ -23,6 +23,25 @@ class DiagnosticsAndLoadTest {
         }
     }
 
+    @Test fun structuredQuotaReportsIncludeLimitOriginAndSeparateStats() {
+        val errors = mutableListOf<String>()
+        val cli = VmCli({ null }, {}, { errors.add(it) })
+        val flags = listOf("run", "--diagnostics=jsonl", "--stats-detail", "--sandbox")
+        val program = listOf("src/test/fixtures/recursive-sum.vmasm", "10000")
+        for (options in listOf(emptyList(), listOf("--max-depth=2"))) {
+            errors.clear()
+            assertEquals(1, cli.executeForProcess(flags + options + program))
+            assertContains(errors.first(), "\"category\":\"stats\"")
+            val message = errors.last()
+            val depth = if (options.isEmpty()) 8192 else 2
+            val origin = if (options.isEmpty()) "sandbox" else "explicit"
+            assertContains(message, "\"code\":\"VMP_RESOURCE\"")
+            assertContains(message, "\"resource\":\"callDepth\"")
+            assertContains(message, "\"used\":$depth,\"requested\":1,\"limit\":$depth")
+            assertContains(message, "\"source\":\"$origin\"")
+        }
+    }
+
     @Test fun windowsPathsPreserveSourcePositions() {
         val json = VmDiagnostics.formatError(IllegalArgumentException("D:\\src\\a.xyj: Line 4, column 2: bad"), "check")
         assertContains(json, "\"file\":\"D:\\\\src\\\\a.xyj\"")

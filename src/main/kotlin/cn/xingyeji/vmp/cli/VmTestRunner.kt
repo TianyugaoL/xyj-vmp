@@ -142,7 +142,7 @@ internal class VmTestRunner(
                 check(result == 0) { "Test returned $result, expected 0" }
                 if ("--check-heap" in options) session.checkHeap(suite.code)
             } catch (e: Exception) {
-                throw IllegalStateException(suite.code.failure(session, path, e, trace = true), e)
+                throw IllegalStateException(suite.code.failure(session, path, e, trace = true, limitSource = options::limitSource), e)
             } finally {
                 if ("--stats" in options) diagnostics("$id ${session.statsReport()}")
             }

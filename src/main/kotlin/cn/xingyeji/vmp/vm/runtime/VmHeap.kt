@@ -176,7 +176,10 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
                 threshold = (required + growth).coerceIn(initialThreshold.toLong(), capacity.toLong()).toInt()
             }
         }
-        check(length < capacity - used) { "Heap limit: length=$length used=$used capacity=$capacity" }
+        if (length >= capacity - used) throw VmLimitExceeded(
+            "Heap limit: length=$length used=$used capacity=$capacity", "--heap-size", "heap", "slots",
+            used.toLong(), length + 1L, capacity.toLong()
+        )
         val handle = (nextHandle++).toInt()
         // Empty arrays share no writable cells. Each still has its own handle and header charge.
         val data = if (length == 0) EMPTY else IntArray(length)

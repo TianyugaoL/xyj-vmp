@@ -410,13 +410,14 @@ internal class VmCli(
                 val environment = options.environment(text, read, write)
                 val session = suite?.session(checkNotNull(testName), machine, environment)
                     ?: machine.debug(assembly.program, params, environment)
-                executeSession(session, assembly, path, interactive, options)
+                executeSession(session, assembly, path, interactive, options, diag)
             }
         }
     }
 
     private fun executeSession(
-        session: VmSession, assembly: VmAssembly, path: String, interactive: Boolean, options: VmOptions
+        session: VmSession, assembly: VmAssembly, path: String, interactive: Boolean, options: VmOptions,
+        diag: (String) -> Unit
     ) {
         val coverage = if ("--coverage" in options) VmCoverage(assembly, path) else null
         if (interactive || "--check-heap" in options) session.trackAllocations()
@@ -429,13 +430,13 @@ internal class VmCli(
                 if ("--quiet" !in options) output(value.toString())
             }
         } catch (e: Exception) {
-            throw IllegalStateException(assembly.failure(session, path, e, "--trace" in options), e)
+            throw IllegalStateException(assembly.failure(session, path, e, "--trace" in options, options::limitSource), e)
         } finally {
             if ("--stats" in options) {
                 val timing = if (interactive) "" else " elapsedNs=${System.nanoTime() - start}"
-                diagnostics(session.statsReport(timing))
+                diag(session.statsReport(timing))
             }
-            coverage?.report(diagnostics)
+            coverage?.report(diag)
         }
     }
 }

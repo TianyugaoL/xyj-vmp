@@ -182,7 +182,7 @@ class VmSession internal constructor(
 
     fun step(): VmSnapshot {
         check(result == null) { "Program already returned" }
-        timed { execute() }
+        timed { executeObserved() }
         return snapshot()
     }
 
@@ -221,7 +221,10 @@ class VmSession internal constructor(
         // Amortize decoding only on repeated execution. Bound the session cache to 64 KiB.
         if (decoded == null && code.encodedSize != null && code.size <= 16384) {
             val threshold = maxOf(256L, code.size * 4L)
-            while (result == null && steps < threshold) execute(batch = true)
+            while (result == null && steps < threshold) {
+                timer?.checkTime(steps)
+                execute(batch = true)
+            }
             if (result == null) {
                 val words = IntArray(code.size)
                 for (address in words.indices step 2) {
@@ -232,7 +235,15 @@ class VmSession internal constructor(
                 decoded = words
             }
         }
-        while (result == null) execute(batch = true)
+        // Avoid timer polling on the default path, even after the step count saturates.
+        if (timer == null) {
+            while (result == null) execute(batch = true)
+        } else {
+            while (result == null) {
+                timer.checkTime(steps)
+                execute(batch = true)
+            }
+        }
         checkNotNull(result)
     }
 
@@ -244,7 +255,7 @@ class VmSession internal constructor(
     // Coverage needs individual PCs, so only the opt-in runner takes the single-instruction path.
     internal fun finishWithCoverage(visited: BooleanArray): Int = timed {
         while (result == null) {
-            execute(visited = visited)
+            executeObserved(visited)
         }
         checkNotNull(result)
     }
@@ -254,7 +265,7 @@ class VmSession internal constructor(
             require(address in 0 until code.size && address % 2 == 0) { "Invalid breakpoint: $address" }
         }
         // Stepping always executes the current instruction first.
-        if (stopAfterStep != null) execute()
+        if (stopAfterStep != null) executeObserved()
         while (result == null) {
             // Skip the current stop once, including when a loop jumps back to this address.
             if (!pausedAtBreakpoint && pc in breakpoints && breakpointFilter?.invoke(pc) != false) {
@@ -262,12 +273,16 @@ class VmSession internal constructor(
                 return
             }
             if (stopAfterStep?.invoke() == true) return
-            execute()
+            executeObserved()
         }
     }
 
+    private fun stackOverflow(count: Int): Nothing = throw VmLimitExceeded(
+        "stack overflow", "--stack-size", "stack", "slots", sp.toLong(), count.toLong(), stackCapacity.toLong()
+    )
+
     private fun push(value: Int, reference: Boolean = false) {
-        check(sp < stackCapacity) { "stack overflow" }
+        if (sp >= stackCapacity) stackOverflow(1)
         if (sp == stack.size) stack = stack.copyOf(sp + minOf(sp, stackCapacity - sp))
         stackRefs?.set(sp, reference)
         stack[sp++] = value
@@ -287,7 +302,7 @@ class VmSession internal constructor(
     // Duplicate the top one or two words beneath the preceding words of this frame.
     private fun duplicate(copies: Int, beneath: Int) {
         peek(copies + beneath - 1)
-        check(stackCapacity - sp >= copies) { "stack overflow" }
+        if (stackCapacity - sp < copies) stackOverflow(copies)
         val start = sp - copies - beneath
         val first = peek(copies - 1)
         val last = peek()
@@ -306,7 +321,7 @@ class VmSession internal constructor(
     }
 
     private fun readLine() {
-        check(sp < stackCapacity) { "stack overflow" }
+        if (sp >= stackCapacity) stackOverflow(1)
         // A failed allocation must not consume the next input line when the debugger retries.
         val line = pendingLine ?: environment.readLine()
         pendingLine = line
@@ -390,7 +405,10 @@ class VmSession internal constructor(
     }
 
     private fun call(target: Int, returnPc: Int) {
-        check(depth < maxCallDepth) { "call stack overflow at pc=$pc" }
+        if (depth >= maxCallDepth) throw VmLimitExceeded(
+            "call stack overflow at pc=$pc", "--max-depth", "callDepth", "frames",
+            depth.toLong(), 1, maxCallDepth.toLong()
+        )
         val frame = if (depth < calls.size) calls[depth] else Call().also { calls.add(it) }
         frame.entryPc = target
         frame.returnPc = returnPc
@@ -519,11 +537,17 @@ class VmSession internal constructor(
         return true
     }
 
-    private fun execute(batch: Boolean = false, visited: BooleanArray? = null) {
-        check(!cancelled) { "Execution cancelled" }
-        check(unlimited || steps < stepLimit) { "steps limit" }
+    private fun executeObserved(visited: BooleanArray? = null) {
         timer?.checkTime(steps)
-        if (visited != null) visited[pc / 2] = true
+        if (visited != null && !cancelled && (unlimited || steps < stepLimit)) visited[pc / 2] = true
+        execute(batch = false)
+    }
+
+    private fun execute(batch: Boolean) {
+        check(!cancelled) { "Execution cancelled" }
+        if (!unlimited && steps >= stepLimit) throw VmLimitExceeded(
+            "steps limit", "--max-steps", "steps", "instructions", steps, 1, stepLimit
+        )
         check(pc in 0 until code.size) { "pc($pc) out of range(codeSize: ${code.size})" }
         val instruction = fetch(pc)
         val rawCode = instruction.opcode

@@ -70,6 +70,12 @@ internal class VmOptions(command: String, args: List<String>) {
 
     val sandbox get() = "--sandbox" in options
 
+    fun limitSource(option: String) = when {
+        option in options -> "explicit"
+        sandbox -> "sandbox"
+        else -> "automatic"
+    }
+
     fun machine() = VmMachine.withLimits(
         options["--max-steps"]?.toLong() ?: SANDBOX_STEPS.takeIf { sandbox },
         options["--stack-size"]?.toInt() ?: SANDBOX_STACK.takeIf { sandbox },

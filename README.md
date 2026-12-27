@@ -113,6 +113,7 @@ fun main() {
 - `verify --assigned` 和 `run --verify-assigned` 在边界检查基础上，要求每次读取局部槽之前，所有可达路径都已通过参数或 `STORE` 写入该槽。程序有意依赖默认零值时，继续使用 `--locals` 或 `--verify-locals`。
 - `run`、`debug` 和 `test` 都支持 `--timeout-ms 5000`。每个会话或测试独立累计执行时间，断点等待期间暂停计时。每次恢复执行及随后约每 256 条指令检查一次，合并执行最多延后 4 条。阻塞输入和宿主回调要等返回后才能检查超时。
 - `vmp run --stats-detail examples/main.xyj` 在原统计后追加累计分配槽数 `allocatedSlots`、回收次数 `collections`、回收槽数 `reclaimedSlots`、回收后存活对象数量峰值 `liveObjectsPeak` 和回收耗时 `collectionNs`。显式释放和退出清空不计入回收。`heapPeak` 包括尚未回收的槽。调试和测试也可使用此选项。
+- 用 `vmp run --diagnostics=jsonl --max-steps 1 examples/main.xyj` 查看结构化故障。配额错误含 `code=VMP_RESOURCE`、资源、已用量、请求量、上限、单位、来源和可调整选项。显式参数优先于沙箱默认值。程序输出仍走标准输出。
 - `run --stats` 将执行计数写到标准错误。需要限制资源时使用 `run --sandbox`，默认上限为 1,000 万步、65,536 个栈槽、8,192 层调用和 1,048,576 个堆槽。该选项不提供进程隔离。
 - `debug` 和开启覆盖率的源码运行默认用 `-O0`，其他源码命令默认用 `-O1`。已编译的 `.vmp` 保留生成时的优化结果。
 - `test --check-heap examples` 递归运行成绩统计和账本共 7 个测试。`test --exact test_loops examples/main.xyj` 只执行循环测试。

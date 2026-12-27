@@ -7,6 +7,7 @@ import cn.xingyeji.vmp.vm.model.VmStackInfo
 import cn.xingyeji.vmp.vm.model.VmStats
 import cn.xingyeji.vmp.vm.model.VmVerificationException
 import cn.xingyeji.vmp.vm.runtime.VmSession
+import cn.xingyeji.vmp.vm.runtime.VmLimitExceeded
 
 internal fun VmFunction.format(): String {
     val types = parameterTypes.joinToString(", ") { it ?: "?" }
@@ -71,7 +72,10 @@ internal fun VmSession.checkHeap(code: VmAssembly) {
     check(used == 0) { "Heap still in use after return: $used slots, ${heapReport(code)}" }
 }
 
-internal fun VmAssembly.failure(session: VmSession, path: String, error: Exception, trace: Boolean): String {
+internal fun VmAssembly.failure(
+    session: VmSession, path: String, error: Exception, trace: Boolean,
+    limitSource: (String) -> String = { "host" }
+): String {
     fun location(pc: Int): String {
         val line = sourceLines.getOrNull(pc / 2)?.let { ":$it" }.orEmpty()
         val file = sourceFiles.getOrNull(pc / 2) ?: path
@@ -81,6 +85,10 @@ internal fun VmAssembly.failure(session: VmSession, path: String, error: Excepti
     val state = session.faultLocation()
     return buildString {
         append("${location(state.pc)} pc=${state.pc} ${state.instruction ?: "END"} steps=${state.steps}: ${error.message}")
+        if (error is VmLimitExceeded) {
+            append(" resource=${error.resource} used=${error.used} requested=${error.requested} limit=${error.limit}")
+            append(" unit=${error.unit} source=${limitSource(error.option)} option=${error.option}")
+        }
         if (trace) {
             val names = labels.entries.associate { it.value to it.key }
             val frames = session.backtrace(16)
