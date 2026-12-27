@@ -68,7 +68,7 @@ fun _csvDecode(text, fields) {
 }
 
 // Empty input is one empty field. An invalid record yields a zero-field row.
-fun csvParse(text) {
+fun csvParse(text: String) {
     return _csvDecode(text, _csvScan(text, false));
 }
 
@@ -110,7 +110,7 @@ fun csvColumn(header: Array, name: String): Int {
     return -1;
 }
 
-fun csvQuote(text) {
+fun csvQuote(text: String) {
     let quotes = 0;
     let wrap = false;
     for (const c in text) {
@@ -131,14 +131,14 @@ fun csvQuote(text) {
     return result;
 }
 
-fun csvFormat(row) {
+fun csvFormat(row: Array) {
     assert(len(row) > 0);
     using fields = alloc(len(row)) with freeParts;
     for (const i, field in row) { fields[i] = csvQuote(field); }
     return join(fields, ',');
 }
 
-fun csvWrite(row) {
+fun csvWrite(row: Array) {
     using record = csvFormat(row);
     writeln(record);
     return;

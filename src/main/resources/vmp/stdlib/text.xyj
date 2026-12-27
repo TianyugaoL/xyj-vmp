@@ -18,11 +18,11 @@ fun endsWith(text: String, suffix: String): Bool {
     return true;
 }
 
-fun find(text, part) {
+fun find(text: String, part: String): Int {
     return findFrom(text, part, 0);
 }
 
-fun findFrom(text, part, start) {
+fun findFrom(text: String, part: String, start: Int): Int {
     assert(start >= 0 && start <= len(text));
     let last = len(text) - len(part);
     for (let i = start; i <= last; i++) {
@@ -33,12 +33,12 @@ fun findFrom(text, part, start) {
     return -1;
 }
 
-fun contains(text, part) {
+fun contains(text: String, part: String): Bool {
     return find(text, part) >= 0;
 }
 
 // Non-overlapping matches, scanning from left to right.
-fun countMatches(text, part) {
+fun countMatches(text: String, part: String): Int {
     assert(len(part) > 0);
     let total = 0;
     let at = find(text, part);
@@ -50,7 +50,7 @@ fun countMatches(text, part) {
 }
 
 // Allocate the exact result size. Never search inside the replacement.
-fun replaceAll(text, part, replacement) {
+fun replaceAll(text: String, part: String, replacement: String) {
     const matches = countMatches(text, part);
     if (!matches) { return copy(text); }
     const growth = len(replacement) - len(part);
@@ -70,7 +70,7 @@ fun replaceAll(text, part, replacement) {
     return copyInto(result, offset, text, start, len(text));
 }
 
-fun repeatText(text, times) {
+fun repeatText(text: String, times: Int) {
     assert(times >= 0);
     if (!times || !len(text)) { return []; }
     assert(times <= 2147483647 / len(text));
@@ -81,7 +81,7 @@ fun repeatText(text, times) {
     return result;
 }
 
-fun compareText(left, right) {
+fun compareText(left: String, right: String): Int {
     for (const i, c in left) {
         if (i >= len(right) || c > right[i]) { return 1; }
         if (c < right[i]) { return -1; }
@@ -89,7 +89,7 @@ fun compareText(left, right) {
     return len(left) == len(right) ? 0 : -1;
 }
 
-fun trim(text): String {
+fun trim(text: String): String {
     let start = 0;
     let end = len(text);
     while (start < end) {
@@ -105,7 +105,7 @@ fun trim(text): String {
     return slice(text, start, end);
 }
 
-fun upperAscii(text): String {
+fun upperAscii(text: String): String {
     const result = copy(text);
     for (let i = 0; i < len(result); i++) {
         if (result[i] >= 'a' && result[i] <= 'z') { result[i] -= 32; }
@@ -113,7 +113,7 @@ fun upperAscii(text): String {
     return result;
 }
 
-fun lowerAscii(text): String {
+fun lowerAscii(text: String): String {
     const result = copy(text);
     for (let i = 0; i < len(result); i++) {
         if (result[i] >= 'A' && result[i] <= 'Z') { result[i] += 32; }
@@ -122,7 +122,7 @@ fun lowerAscii(text): String {
 }
 
 // A sign is optional. Reject non-digits and out-of-range values before arithmetic wraps.
-fun isInt(text) {
+fun isInt(text: String): Bool {
     if (len(text) == 0) { return false; }
     const negative = text[0] == '-';
     let i = negative || text[0] == '+' ? 1 : 0;
@@ -137,7 +137,7 @@ fun isInt(text) {
     return true;
 }
 
-fun parseInt(text) {
+fun parseInt(text: String): Int {
     assert(isInt(text));
     const negative = text[0] == '-';
     let i = negative || text[0] == '+' ? 1 : 0;
@@ -146,7 +146,7 @@ fun parseInt(text) {
     return negative ? value : -value;
 }
 
-fun toText(value) {
+fun toText(value: Int) {
     const negative = value < 0;
     if (value > 0) { value = -value; }
     let size = 1 + negative;
@@ -162,7 +162,7 @@ fun toText(value) {
 }
 
 // Every field is a separate array. Empty fields at either end are preserved.
-fun split(text, separator) {
+fun split(text: String, separator: Int) {
     const parts = alloc(1 + count(text, separator));
     let start = 0;
     let field = 0;
@@ -176,7 +176,7 @@ fun split(text, separator) {
     return parts;
 }
 
-fun join(parts, separator) {
+fun join(parts: Array, separator: Int) {
     let size = len(parts) == 0 ? 0 : len(parts) - 1;
     for (const part in parts) { size += len(part); }
     let result = alloc(size);
@@ -194,7 +194,7 @@ fun join(parts, separator) {
     return result;
 }
 
-fun freeParts(parts) {
+fun freeParts(parts: Array) {
     for (const part in parts) { free(part); }
     free(parts);
     return;

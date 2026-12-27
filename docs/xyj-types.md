@@ -114,3 +114,15 @@ fmt 默认输出到标准输出，支持用 - 读取标准输入。--write 原�
 ## 标准库调用边界
 
 `startsWith`、`endsWith` 的两个参数及 `csvValid` 的输入要求字符串，返回 `Bool`。`binarySearch(a: Array, value: Int)` 和 `csvColumn(header: Array, name: String)` 返回 `Int`。数组形参保留未标注元素的空数组和动态 CSV 行的兼容性，调用方应分别提供已排序整数和字符串字段。已知的标量误用会在调用点报错。CSV 流式处理见 `examples/ledger/main.xyj`，记录可跨物理行。
+
+文本查找、比较、替换、大小写变换、整数解析和 CSV 编解码也会检查已知的参数类型。下表列出容易混淆的调用，完整签名可用 `vmp stdlib text`、`vmp stdlib csv` 等命令查看。默认导入与显式别名使用同一份声明。
+
+| 用法 | 类型约定 |
+| --- | --- |
+| `findFrom("火🌍", "🌍", 1)` | 起点是 Unicode 码点下标，类型为 Int |
+| `split("a,b", ',')`、`join(parts, ',')` | 分隔符是单个码点，用单引号字符或 Int |
+| `csvParse(line)`、`csvWrite(row)` | 解析接收 String，写出接收字段数组 |
+| `slice(a, begin, end)`、`copyInto(dst, offset, src, begin, end)` | 下标与偏移均为 Int，保留文本和数组共享缓冲区的用法 |
+| `dequeNew(capacity)`、`dequeGet(q, index)` | 容量和下标为 Int，队列句柄按 Array 传递 |
+
+旧模块的动态值和 EOF 仍在运行时处理。Array 参数只约束外层数组，不能证明每个元素的类型，也不能区分队列与映射的内部布局。

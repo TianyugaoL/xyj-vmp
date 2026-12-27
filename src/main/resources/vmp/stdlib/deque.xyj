@@ -1,26 +1,26 @@
 // A stable handle points to [buffer, head, size]. Elements are borrowed integer values.
 // The size limit keeps head + logical index within signed 32-bit arithmetic.
-fun dequeNew(capacity) {
+fun dequeNew(capacity: Int) {
     assert(capacity >= 0 && capacity <= 0x4000_0000);
     return [alloc(capacity), 0, 0];
 }
 
-fun dequeSize(q) {
+fun dequeSize(q: Array): Int {
     return q[2];
 }
 
-fun dequeCapacity(q) {
+fun dequeCapacity(q: Array): Int {
     return len(q[0]);
 }
 
-fun dequeGet(q, index) {
+fun dequeGet(q: Array, index: Int) {
     assert(index >= 0 && index < q[2]);
     const buffer = q[0];
     return buffer[(q[1] + index) % len(buffer)];
 }
 
 // Return the old value so the caller can reclaim an element if needed.
-fun dequeSet(q, index, value) {
+fun dequeSet(q: Array, index: Int, value) {
     assert(index >= 0 && index < q[2]);
     const buffer = q[0];
     const at = (q[1] + index) % len(buffer);
@@ -48,7 +48,7 @@ fun _dequeCopy(q, capacity) {
 }
 
 // Reserve never shrinks a live buffer. Copy in logical order before changing the handle.
-fun dequeReserve(q, capacity) {
+fun dequeReserve(q: Array, capacity: Int) {
     assert(capacity >= 0 && capacity <= 0x4000_0000);
     if (capacity <= len(q[0])) { return len(q[0]); }
     const next = _dequeCopy(q, capacity);

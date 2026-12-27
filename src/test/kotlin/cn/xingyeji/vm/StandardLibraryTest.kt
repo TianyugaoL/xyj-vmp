@@ -28,6 +28,32 @@ class StandardLibraryTest {
         }
     }
 
+    @Test fun libraryCallsCheckExplicitTypesForDefaultAndQualifiedImports() {
+        val cases = listOf(
+            Triple("text", """findFrom("a", "a", false)""", "Expected Int, got Bool"),
+            Triple("text", """repeatText(1, 2)""", "Expected String, got Int"),
+            Triple("text", """split("ab", ",")""", "Expected Int, got String"),
+            Triple("text", """join(1, 44)""", "Expected Array, got Int"),
+            Triple("csv", "csvParse(123)", "Expected String, got Int"),
+            Triple("csv", """csvFormat("one")""", "Expected Array, got String"),
+            Triple("array", """slice([1], "0", 1)""", "Expected Int, got String"),
+            Triple("array", "sum(7)", "Expected Array, got Int"),
+            Triple("deque", """dequeNew("4")""", "Expected Int, got String"),
+            Triple("map", "mapSize(7)", "Expected Array, got Int")
+        )
+        for ((module, call, message) in cases) {
+            for (optimize in listOf(false, true)) {
+                for (qualified in listOf(false, true)) {
+                    val header = if (qualified) "import \"std:$module\" as lib\n" else ""
+                    val qualifier = if (qualified) "lib." else ""
+                    val source = "${header}fun main() { val result = $qualifier$call; return 0; }"
+                    val error = assertFailsWith<IllegalArgumentException>(source) { VmCompiler(optimize).compile(source) }
+                    assertContains(error.message.orEmpty(), message, message = source)
+                }
+            }
+        }
+    }
+
     @Test fun numericBoundaries() {
         both("""
             import "std:math";

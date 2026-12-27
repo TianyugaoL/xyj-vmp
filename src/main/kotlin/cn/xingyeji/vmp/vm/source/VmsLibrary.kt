@@ -51,7 +51,7 @@ internal object VmsLibrary {
     fun signatures(module: String): List<String> =
         requireNotNull(bundled[module]) { "Unknown library '$module'" }.signatures
 
-    // Dynamic library code builds text with alloc() and stores booleans in integer slots.
+    // These legacy functions construct strings from raw arrays, including empty arrays.
     // Describe these results at the call boundary without changing the representation.
     fun legacyResult(module: String?, qualifiedName: String): String? {
         if (module !in modules) return null
@@ -59,9 +59,6 @@ internal object VmsLibrary {
         if (providers[name] != module) return null
         return when (name) {
             "join", "repeatText", "replaceAll", "toText", "csvQuote", "csvFormat" -> "String"
-            "startsWith", "endsWith", "contains", "isInt", "arrayEquals", "mapHas", "csvValid" -> "Bool"
-            "find", "findFrom", "compareText", "countMatches", "parseInt", "count", "indexOf",
-            "binarySearch", "dequeSize", "dequeCapacity", "mapSize", "csvColumn" -> "Int"
             else -> null
         }
     }

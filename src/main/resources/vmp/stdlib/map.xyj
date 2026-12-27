@@ -10,7 +10,7 @@ fun textMapNew() {
     return [alloc(12), 0, true, 0];
 }
 
-fun mapSize(m) {
+fun mapSize(m: Array): Int {
     return m[1];
 }
 
@@ -37,7 +37,7 @@ fun _mapSlot(table, textKeys, key) {
     return deleted >= 0 ? deleted : at;
 }
 
-fun mapHas(m, key) {
+fun mapHas(m: Array, key): Bool {
     const table = m[0];
     return table[_mapSlot(table, m[2], key)] == 1;
 }

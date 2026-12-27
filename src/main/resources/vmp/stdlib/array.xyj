@@ -1,5 +1,5 @@
 // Half-open ranges. Copies are shallow, including when elements are handles.
-fun slice(a, begin, end) {
+fun slice(a, begin: Int, end: Int) {
     assert(begin >= 0 && begin <= end && end <= len(a));
     let result = alloc(end - begin);
     for (let i = begin; i < end; i++) { result[i - begin] = a[i]; }
@@ -11,7 +11,7 @@ fun copy(a) {
 }
 
 // Copy [begin, end) into dst, including overlapping ranges in the same array.
-fun copyInto(dst, offset, src, begin, end) {
+fun copyInto(dst, offset: Int, src, begin: Int, end: Int) {
     assert(begin >= 0 && begin <= end && end <= len(src));
     const size = end - begin;
     assert(offset >= 0 && offset <= len(dst) - size);
@@ -31,13 +31,13 @@ fun concat(a, b) {
     return result;
 }
 
-fun sum(a): Int {
+fun sum(a: Array): Int {
     let total = 0;
     for (const value in a) { total += value; }
     return total;
 }
 
-fun count(a, value) {
+fun count(a, value): Int {
     let total = 0;
     for (const element in a) {
         if (element == value) { total++; }
@@ -45,14 +45,14 @@ fun count(a, value) {
     return total;
 }
 
-fun indexOf(a, value) {
+fun indexOf(a, value): Int {
     for (let i = 0; i < len(a); i++) {
         if (a[i] == value) { return i; }
     }
     return -1;
 }
 
-fun arrayEquals(a, b) {
+fun arrayEquals(a, b): Bool {
     if (len(a) != len(b)) { return false; }
     for (let i = 0; i < len(a); i++) {
         if (a[i] != b[i]) { return false; }
