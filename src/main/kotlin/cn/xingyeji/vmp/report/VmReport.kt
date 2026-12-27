@@ -46,6 +46,15 @@ internal fun VmFileInfo.report(output: (String) -> Unit) {
 internal fun VmStats.format() =
     "steps=$steps stackPeak=$stackPeak callPeak=$callPeak heapUsed=$heapUsed heapPeak=$heapPeak"
 
+internal fun VmSession.statsReport(timing: String = ""): String {
+    val base = stats().format() + timing
+    val detail = heapCounters ?: return base
+    return with(detail) {
+        "$base allocatedSlots=$allocatedSlots collections=$collections reclaimedSlots=$reclaimedSlots" +
+            " liveObjectsPeak=$liveObjectsPeak collectionNs=$collectionNs"
+    }
+}
+
 internal fun VmSession.heapReport(code: VmAssembly): String {
     val sites = allocationSites()
     if (sites.isEmpty()) return "No live allocations"

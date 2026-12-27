@@ -8,6 +8,7 @@ internal object VmDiagnostics {
     fun classify(message: String, command: String?): String {
         val lower = message.lowercase()
         return when {
+            "execution timeout" in lower -> "timeout"
             "execution cancelled" in lower -> "cancelled"
             "steps limit" in lower || "stack overflow" in lower || "heap limit" in lower ||
                 "exceeds limit" in lower || "handle space exhausted" in lower -> "resource"

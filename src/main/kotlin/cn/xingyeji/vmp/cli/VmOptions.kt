@@ -17,13 +17,13 @@ internal class VmOptions(command: String, args: List<String>) {
                 "--verify", "--verify-locals", "--verify-assigned", "--verify-refs"
             )
             else -> setOf("--trace")
-        } + setOf("--stats", "--sandbox")
+        } + setOf("--stats", "--stats-detail", "--sandbox")
         val values = when (command) {
             "test" -> setOf("--filter", "--exact", "--exclude", "--min-coverage")
             "debug" -> setOf("--output", "--test")
             else -> setOf("--output")
         } + setOf("--input", "--diagnostics")
-        val limits = setOf("--max-steps", "--stack-size", "--max-depth", "--heap-size")
+        val limits = setOf("--timeout-ms", "--max-steps", "--stack-size", "--max-depth", "--heap-size")
         var index = 0
         var optimization: String? = null
         while (index < args.size && (args[index].startsWith("--") || args[index].startsWith("-O"))) {
@@ -60,6 +60,7 @@ internal class VmOptions(command: String, args: List<String>) {
         options["--diagnostics"]?.let {
             require(it == "text" || it == "jsonl") { "--diagnostics requires 'text' or 'jsonl'" }
         }
+        if ("--stats-detail" in options) options["--stats"] = ""
         level = optimization
         positional = args.drop(index)
     }
@@ -79,6 +80,8 @@ internal class VmOptions(command: String, args: List<String>) {
         val limit = options["--heap-size"]?.toInt()
         val capacity = limit ?: if (sandbox) SANDBOX_HEAP else VmEnvironment.automaticHeapSize()
         return VmEnvironment(arguments, capacity, read, write).apply {
+            detailedStats = "--stats-detail" in options
+            timeoutMs = options["--timeout-ms"]?.toInt()
             adaptiveHeap = limit == null && !sandbox
         }
     }

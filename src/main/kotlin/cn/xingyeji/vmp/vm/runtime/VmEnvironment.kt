@@ -20,6 +20,9 @@ class VmEnvironment(
             (maxBytes / 2 / Int.SIZE_BYTES).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     }
 
+    internal var detailedStats = false
+    internal var timeoutMs: Int? = null
+    internal var nanoTime: () -> Long = System::nanoTime
     internal var adaptiveHeap = false
     internal val arguments = arguments.toList()
 

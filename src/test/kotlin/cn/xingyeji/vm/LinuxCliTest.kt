@@ -142,6 +142,22 @@ class LinuxCliTest {
     private val source = "src/test/fixtures/recursive-sum.vmasm"
     private val reverse = "src/test/fixtures/reverse.vmasm"
 
+    @Test fun detailedStatsCountCollectionsAndPreserveOrdinaryCounters() {
+        val log = mutableListOf<String>()
+        val cli = VmCli({ null }, {}, { log.add(it) })
+        val dir = createTempDirectory("counters").toFile()
+        try {
+            val source = dir.resolve("heap.vmasm")
+            source.writeText("MANAGE\nPUSH 1\nALLOC\nPUSH 1\nALLOC\nDROP\nPUSH 1\nALLOC\nDROP\nLEN\nRET")
+            cli.execute(listOf("run", "--timeout-ms=10000", "--stats-detail", "--heap-size=4", source.path))
+            assertContains(log.single(), "heapPeak=4 elapsedNs=")
+            assertContains(log.single(), "allocatedSlots=6 collections=1 reclaimedSlots=2 liveObjectsPeak=1 collectionNs=")
+            assertFailsWith<IllegalArgumentException> { invoke("run", "--timeout-ms=0", source.path) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun filterOutputAndDiagnosticsUseDifferentStreams() {
         val data = ArrayDeque(listOf("abc", "", "🪐火"))
         val output = mutableListOf<String>()

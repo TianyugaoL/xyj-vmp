@@ -21,6 +21,15 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
     private var cachedSlot = -1
     private var cachedArray: IntArray? = null
 
+    internal class Counters {
+        var allocatedSlots = 0L
+        var collections = 0L
+        var reclaimedSlots = 0L
+        var liveObjectsPeak = 0
+        var collectionNs = 0L
+    }
+
+    var counters: Counters? = null
     var allocationPc: (() -> Int)? = null
     var collect: (() -> Unit)? = null
     private var nextHandle = firstHandle.toLong()
@@ -148,7 +157,16 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
         // Charge one cell for the header, including for empty arrays. Avoid length + 1 overflow.
         check(nextHandle <= Int.MAX_VALUE) { "Array handle space exhausted" }
         if (length >= threshold - used && length < capacity && collect != null) {
+            val metrics = counters
+            val before = used
+            val start = if (metrics != null) System.nanoTime() else 0L
             collect?.invoke()
+            if (metrics != null) {
+                metrics.collectionNs += System.nanoTime() - start
+                metrics.collections++
+                metrics.reclaimedSlots += before - used
+                metrics.liveObjectsPeak = maxOf(metrics.liveObjectsPeak, liveCount)
+            }
             if (adaptive) {
                 // Use headroom as a collection hint. The JVM may still reclaim dead objects.
                 val runtime = Runtime.getRuntime()
@@ -164,6 +182,7 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
         val data = if (length == 0) EMPTY else IntArray(length)
         putSlot(handle, data, allocationPc?.invoke() ?: -1)
         used += length + 1
+        counters?.let { it.allocatedSlots += length + 1 }
         peak = maxOf(peak, used)
         return handle
     }

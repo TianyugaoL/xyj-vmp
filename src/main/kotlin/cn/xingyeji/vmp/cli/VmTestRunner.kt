@@ -144,7 +144,7 @@ internal class VmTestRunner(
             } catch (e: Exception) {
                 throw IllegalStateException(suite.code.failure(session, path, e, trace = true), e)
             } finally {
-                if ("--stats" in options) diagnostics("$id ${session.stats().format()}")
+                if ("--stats" in options) diagnostics("$id ${session.statsReport()}")
             }
         }
     }

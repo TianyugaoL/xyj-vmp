@@ -9,6 +9,43 @@ import kotlin.test.*
 class VmSessionTest {
     private val vm = VmMachine()
 
+    @Test fun timeoutUsesOnlyActiveTimeAcrossBreakpointsAndSteps() {
+        var now = 0L
+        val env = VmEnvironment(writeLine = { now += 600_000 }).apply {
+            timeoutMs = 1
+            nanoTime = { now }
+        }
+        val code = VmAssembler().assemble("PUSH 1\nPRINT\nPUSH 2\nPRINT\nPUSH 3\nRET")
+        val session = vm.debug(code, environment = env)
+        assertEquals(4, session.resume(setOf(4)).pc)
+        now += 10_000_000
+        assertEquals(6, session.step().pc)
+        assertEquals(8, session.step().pc)
+        val error = assertFailsWith<IllegalStateException> { session.resume() }
+        assertContains(error.message.orEmpty(), "Execution timeout")
+        assertEquals(4L, session.stats().steps)
+        assertEquals(8, session.snapshot().pc)
+        assertEquals(3, vm.run(code, environment = env))
+    }
+
+    @Test fun timeoutStopsLoopsWithAndWithoutCoverage() {
+        val code = VmAssembler().assemble("loop: JMP loop")
+        for (coverage in listOf(false, true)) {
+            var now = 0L
+            val env = VmEnvironment().apply {
+                timeoutMs = 2
+                nanoTime = { now.also { now += 1_000_000 } }
+            }
+            val session = VmMachine(1000).debug(code, environment = env)
+            val error = assertFailsWith<IllegalStateException> {
+                if (coverage) session.finishWithCoverage(BooleanArray(1)) else session.finish()
+            }
+            assertContains(error.message.orEmpty(), "Execution timeout")
+            assertEquals(256L, session.stats().steps)
+            assertEquals(0, session.snapshot().pc)
+        }
+    }
+
     private val nested = VmAssembler().assemble(
         "LOAD 0\nCALL outer\nRET\nouter: CALL twice\nPUSH 1\nADD\nRET\ntwice: PUSH 2\nMUL\nRET"
     )

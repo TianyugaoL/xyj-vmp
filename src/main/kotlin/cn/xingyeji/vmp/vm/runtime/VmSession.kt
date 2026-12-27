@@ -43,6 +43,18 @@ class VmSession internal constructor(
     private var sp = 0
     private var rootEntryPc = 0
     private var pc = 0
+    private val timer = environment.timeoutMs?.let { ExecutionTimer(it, environment.nanoTime) }
+
+    private inline fun <T> timed(action: () -> T): T {
+        val budget = timer ?: return action()
+        budget.start()
+        try {
+            return action()
+        } finally {
+            budget.pause()
+        }
+    }
+
     private val stepLimit = maxSteps ?: Long.MAX_VALUE
     private val unlimited = maxSteps == null
     private var steps = 0L
@@ -50,6 +62,9 @@ class VmSession internal constructor(
     private var stackPeak = 0
     private var callPeak = 0
     private val heap = VmHeap(environment.heapSize, adaptive = environment.adaptiveHeap)
+        .apply { if (environment.detailedStats) counters = VmHeap.Counters() }
+    internal val heapCounters get() = heap.counters
+
     // Tags move with values. An integer equal to a live handle must not keep it alive.
     private var stackRefs: BitSet? = null
     private var localRefs: BitSet? = null
@@ -167,7 +182,7 @@ class VmSession internal constructor(
 
     fun step(): VmSnapshot {
         check(result == null) { "Program already returned" }
-        execute()
+        timed { execute() }
         return snapshot()
     }
 
@@ -202,7 +217,7 @@ class VmSession internal constructor(
         return snapshot()
     }
 
-    internal fun finish(): Int {
+    internal fun finish(): Int = timed {
         // Amortize decoding only on repeated execution. Bound the session cache to 64 KiB.
         if (decoded == null && code.encodedSize != null && code.size <= 16384) {
             val threshold = maxOf(256L, code.size * 4L)
@@ -218,7 +233,7 @@ class VmSession internal constructor(
             }
         }
         while (result == null) execute(batch = true)
-        return checkNotNull(result)
+        checkNotNull(result)
     }
 
     private fun fetch(address: Int): VmInstruction {
@@ -227,15 +242,14 @@ class VmSession internal constructor(
     }
 
     // Coverage needs individual PCs, so only the opt-in runner takes the single-instruction path.
-    internal fun finishWithCoverage(visited: BooleanArray): Int {
+    internal fun finishWithCoverage(visited: BooleanArray): Int = timed {
         while (result == null) {
-            if (unlimited || steps < stepLimit) visited[pc / 2] = true
-            execute()
+            execute(visited = visited)
         }
-        return checkNotNull(result)
+        checkNotNull(result)
     }
 
-    private fun runUntil(breakpoints: Set<Int>, stopAfterStep: (() -> Boolean)? = null) {
+    private fun runUntil(breakpoints: Set<Int>, stopAfterStep: (() -> Boolean)? = null) = timed {
         for (address in breakpoints) {
             require(address in 0 until code.size && address % 2 == 0) { "Invalid breakpoint: $address" }
         }
@@ -505,9 +519,11 @@ class VmSession internal constructor(
         return true
     }
 
-    private fun execute(batch: Boolean = false) {
+    private fun execute(batch: Boolean = false, visited: BooleanArray? = null) {
         check(!cancelled) { "Execution cancelled" }
         check(unlimited || steps < stepLimit) { "steps limit" }
+        timer?.checkTime(steps)
+        if (visited != null) visited[pc / 2] = true
         check(pc in 0 until code.size) { "pc($pc) out of range(codeSize: ${code.size})" }
         val instruction = fetch(pc)
         val rawCode = instruction.opcode

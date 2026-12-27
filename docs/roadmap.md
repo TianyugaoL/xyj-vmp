@@ -11,6 +11,8 @@
 | 变长正文索引、会话解码缓存、调用帧复用与托管回收 | `VmSessionTest`、`ManagedVmsTest` 和[运行时说明](vmp-implementation.md) |
 | 源码函数表、栈验证、文件统计与结构化错误 | `VmStackVerifierTest`、`InspectionTest` 和 `DiagnosticsAndLoadTest` |
 
+**运行时进展**　R1 使用轻量故障位置和最多 16 帧的跟踪。R2 已提供 `--stats-detail`，统计口径见 [README](../README.md)。R3 已限制沙箱字节码文件与解码字数。R4 已提供宿主取消和 `--timeout-ms`，见 `VmSessionTest` 的可控时钟对照。下文各阶段的原始问题描述保留用于追溯。
+
 ## 开发顺序
 
 VMP 借鉴 JVM 的加载、验证、链接和执行分工。源码语言沿用 XYJ 名称和 `.xyj` 扩展名，程序文件沿用 `.vmp`。下表给出当前优先级，后文保留 12 月 21 日的技术基线、兼容样本和专项验收方法。

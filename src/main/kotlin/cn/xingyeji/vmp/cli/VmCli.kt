@@ -64,6 +64,8 @@ internal class VmCli(
         --verify-assigned  Also reject local reads relying on implicit zero initialization (run only)
         --verify-refs  Check stack, local bounds and definite scalar misuse before I/O (run only)
         --stats        Write execution counters to stderr
+        --stats-detail Include allocation and collection counters in --stats
+        --timeout-ms N Limit active execution time per session (positive milliseconds)
         --trace        Include a call stack on failure (run/debug)
         --diagnostics=jsonl  Emit structured JSONL error diagnostics to stderr
         --coverage     Report source lines hit and missed (run/test, defaults to -O0 for XYJ)
@@ -395,7 +397,7 @@ internal class VmCli(
         } finally {
             if ("--stats" in options) {
                 val timing = if (interactive) "" else " elapsedNs=${System.nanoTime() - start}"
-                diagnostics(session.stats().format() + timing)
+                diagnostics(session.statsReport(timing))
             }
             coverage?.report(diagnostics)
         }
