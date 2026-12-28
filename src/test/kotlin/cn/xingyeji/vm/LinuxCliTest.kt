@@ -30,6 +30,19 @@ class LinuxCliTest {
         }
     }
 
+    @Test fun instructionBudgetIsInclusiveAndUsesOptimizedCountForBoth() {
+        val code = "fun main() = 40 + 2"
+        val n = invoke("check", "-O1", "-", stdin = code).single().substringAfter("=").toInt()
+        val limit = "--max-instructions=$n"
+        assertContains(invoke("check", limit, "--both", "-", stdin = code).single(), "O1=$n ")
+        assertEquals(invoke("check", "-", stdin = code), invoke("check", "-O1", limit, "-", stdin = code))
+        assertFailsWith<IllegalArgumentException> { invoke("check", "-O0", limit, "-", stdin = code) }
+        assertFailsWith<IllegalArgumentException> { invoke("check", limit, limit, "-", stdin = code) }
+        for (value in listOf("0", "-1", "", "99999999999", "NaN")) {
+            assertFailsWith<IllegalArgumentException> { invoke("check", "--max-instructions=$value", "-", stdin = code) }
+        }
+    }
+
     @Test fun verifyAcceptsExplicitIntegerEntryCountWithoutRunning() {
         val program = "LOAD 10\nRET"
         assertFailsWith<IllegalArgumentException> { invoke("verify", "--args=10", "-", stdin = program) }

@@ -471,7 +471,7 @@ vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
 vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
-vmp check [-O0|-O1|--both] <file|-> ...
+vmp check [-O0|-O1|--both] [--max-instructions=N] <file|-> ...
 vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->
 vmp opcodes [prefix|0xNN]
 vmp inspect [--storage] <file.vmp|app.xyjar>
@@ -497,6 +497,8 @@ vmp debug [options] <file> [integers...] [-- text arguments...]
 `run` 默认读取标准输入作为程序数据；如果输入本身就是源码（`run -`），程序数据读为 EOF；`debug` 始终从文件加载，因为标准输入用于调试命令。
 
 `vmp check --both examples/input/main.xyj` 依次检查两个优化级别，只编译源码。可传多个路径或一次标准输入 `-`。`delta` 为 O1 指令数减去 O0 指令数，负值表示指令减少。
+
+在 CI 中可用 `vmp check --both --max-instructions=200 examples/nullable/main.xyj` 限制每个程序的静态指令数。等于上限通过，超过时报告文件、实际数量和上限，继续检查其他文件，最后返回失败。双档只限制 O1，单档限制所选档位。上限为非负整数，不适用于 JAR 和 DEX，也不限制运行步数。
 
 `opcodes i2` 可以查看 Int 转换指令。`-O1` 将同一基本块中的 `x & 65535`、`(x << 24) >> 24`、`(x << 16) >> 16` 分别编译为 `I2C`、`I2B`、`I2S`。移位量按低五位比较。无符号右移和位数不匹配的表达式保留原操作。窄化转换支持常量折叠和连续相同转换去重，手写汇编保持原指令。
 

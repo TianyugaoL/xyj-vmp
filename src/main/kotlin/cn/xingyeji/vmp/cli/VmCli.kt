@@ -38,7 +38,7 @@ internal class VmCli(
         vmp stdlib --find NAME             Search function names across bundled modules
         vmp assemble <source.vmasm|-> <output.vmp>
         vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>  Default -O1
-        vmp check [-O0|-O1|--both] <file|-> ...   Validate without running (- reads XYJ)
+        vmp check [-O0|-O1|--both] [--max-instructions=N] <file|-> ...   Validate without running (- reads XYJ)
         vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->   Verify stack heights (- reads assembly)
         --locals       Also check local slot bounds assuming no integer arguments
         --assigned     Include --locals and require arguments or stores before local reads
@@ -63,6 +63,7 @@ internal class VmCli(
         --input FILE   Read program data from a UTF-8 file instead of stdin
         --output FILE  Write program output to a new UTF-8 file (result and debugger stay on stdout)
         --quiet        Hide the final return value (run only)
+        --max-instructions=N  Fail check above N instructions per file (O1 for --both)
         --both         Compare -O0 and -O1 instruction counts for XYJ sources (check only)
         --args N       Verify with N integer entry arguments, enabling local checks (verify only)
         --verify       Require stack verification before opening program I/O (run only)
@@ -229,12 +230,32 @@ internal class VmCli(
                 output("Created $target")
             }
             "check" -> {
-                val both = cleanedArgs.getOrNull(1) == "--both"
-                val paths = cleanedArgs.drop(if (both) 2 else first)
-                require(paths.none { it == "--both" || it == "-O0" || it == "-O1" }) {
-                    "Usage: vmp check [-O0|-O1|--both] <file|-> ..."
+                var mode: String? = null
+                var limit: Int? = null
+                var index = 1
+                while (index < cleanedArgs.size) {
+                    val option = cleanedArgs[index]
+                    when {
+                        option in setOf("-O0", "-O1", "--both") -> {
+                            require(mode == null) { "Choose one of -O0, -O1 or --both" }
+                            mode = option
+                        }
+                        option.startsWith("--max-instructions") -> {
+                            require(limit == null) { "Duplicate --max-instructions" }
+                            limit = option.substringAfter("=", "").toIntOrNull()
+                            require(option.startsWith("--max-instructions=") && limit != null && limit >= 0) {
+                                "Expected --max-instructions=N with a non-negative integer"
+                            }
+                        }
+                        else -> break
+                    }
+                    index++
                 }
-                checkFiles(paths, level, both = both, diag = diag)
+                val paths = cleanedArgs.drop(index)
+                require(paths.none { it in setOf("--both", "-O0", "-O1") || it.startsWith("--max-instructions") }) {
+                    "Usage: vmp check [-O0|-O1|--both] [--max-instructions=N] <file|-> ..."
+                }
+                checkFiles(paths, mode?.takeUnless { it == "--both" }, both = mode == "--both", limit = limit, diag = diag)
             }
             "verify" -> {
                 val args = cleanedArgs.drop(1).toMutableList()
@@ -328,7 +349,7 @@ internal class VmCli(
 
     private fun checkFiles(
         paths: List<String>, level: String? = null, artifactsOnly: Boolean = false,
-        both: Boolean = false, diag: (String) -> Unit = diagnostics
+        both: Boolean = false, limit: Int? = null, diag: (String) -> Unit = diagnostics
     ) {
         require(paths.isNotEmpty() && paths.count { it == "-" } <= 1) {
             if (artifactsOnly) VmProtection.usage else usage
@@ -337,6 +358,10 @@ internal class VmCli(
         for (path in paths) {
             val file = File(path)
             val detail = try {
+                fun checked(count: Int): Int {
+                    require(limit == null || count <= limit) { "instructions=$count exceeds --max-instructions=$limit" }
+                    return count
+                }
                 if (both) {
                     require(path == "-" || isXyjPath(path)) { "--both requires XYJ source" }
                     val stdin = if (path == "-") generateSequence(input).joinToString("\n") else null
@@ -346,13 +371,14 @@ internal class VmCli(
                         return program.size / 2
                     }
                     val plain = count(false)
-                    val optimized = count(true)
+                    val optimized = checked(count(true))
                     "instructions O0=$plain O1=$optimized delta=${optimized - plain}"
                 } else if (artifactsOnly || file.extension.lowercase() in setOf("dex", "jar")) {
                     require(level == null) { "Optimization levels apply only to .xyj source" }
+                    require(limit == null) { "--max-instructions requires a VM program" }
                     ArtifactFormat.check(file)
                 } else {
-                    "instructions=${load(path, "xyj", level).program.size / 2}"
+                    "instructions=${checked(load(path, "xyj", level).program.size / 2)}"
                 }
             } catch (e: Exception) {
                 if (e !is IllegalArgumentException && e !is java.io.IOException) throw e
