@@ -1,0 +1,11 @@
+fun main(): Int {
+    val first = readlnOrNull()
+    val last = readlnOrNull()
+    if (first == null || last == null || first.isEmpty() || last.isEmpty()) {
+        println("Missing name")
+        return 0
+    }
+    val size = first.length + last.length
+    println("$first $last ($size)")
+    return 0
+}

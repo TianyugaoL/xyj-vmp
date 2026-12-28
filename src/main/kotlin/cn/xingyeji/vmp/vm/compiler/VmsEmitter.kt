@@ -144,10 +144,19 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         if (optimize && op == VmCode.JZ && size - blockStart >= 2) {
             val comparison = instructions.last().op
             val rhs = instructions[size - 2]
-            if ((comparison == VmCode.EQ || comparison == VmCode.NE) && rhs.op == VmCode.PUSH && rhs.arg == 0) {
-                if (comparison == VmCode.EQ) actual = VmCode.JNZ
-                instructions.removeAt(size - 1)
-                instructions.removeAt(size - 1)
+            if (comparison == VmCode.EQ || comparison == VmCode.NE) {
+                // NULL_REF compares as zero. Only commute it past a single independent producer.
+                val zero = when {
+                    rhs.op == VmCode.NULL_REF || (rhs.op == VmCode.PUSH && rhs.arg == 0) -> size - 2
+                    size - blockStart >= 3 && instructions[size - 3].op == VmCode.NULL_REF &&
+                        (rhs.op == VmCode.LOAD || rhs.op == VmCode.READLN) -> size - 3
+                    else -> -1
+                }
+                if (zero >= 0) {
+                    if (comparison == VmCode.EQ) actual = VmCode.JNZ
+                    instructions.removeAt(size - 1)
+                    instructions.removeAt(zero)
+                }
             }
         }
         // JZ follows the false edge. Do not fold a comparison across a label.

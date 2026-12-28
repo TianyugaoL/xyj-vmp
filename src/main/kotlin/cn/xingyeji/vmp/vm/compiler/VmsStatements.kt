@@ -90,10 +90,8 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
             val loop = Control()
             controls.addLast(loop)
             loopHeader(loop.start, loop)
-            val start = pos + 1
-            condition(token, loop.end)
-            val guard = nullGuard(start, pos - 1)
-            if (!withGuard(guard, true) { block() }) branch(token, VmCode.JMP, loop.start)
+            val guard = condition(token, loop.end)
+            if (!withGuard(guard.yes) { block() }) branch(token, VmCode.JMP, loop.start)
             builder.label(loop.end)
             controls.removeLast()
             return false

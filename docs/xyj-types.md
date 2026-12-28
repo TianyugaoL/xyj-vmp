@@ -40,7 +40,16 @@ fun main(): Int = size(readlnOrNull())
 - 直接读取可空引用的字段、长度或下标会报编译错误。用 `line ?: "guest"` 提供默认值，或用 `line?.length ?: -1` 安全访问。安全访问链末尾必须有 `?:`。后缀 `!!` 只求值一次，空值会在断言所在行触发运行时错误。
 - `null` 成为保留字，旧源码中同名标识符需要更名。含 `NULL_REF` 的程序需要支持该指令的新版虚拟机。新版仍可运行旧字节码。
 
-完整示例见[可空联系人](../examples/nullable/README.md)。
+复合条件支持括号、取反和短路求值。编译器只保留所有可达路径都能保证的非空信息。例如 `a != null || b != null` 成立时，无法确定哪一个值存在。下面的提前返回则能同时排除两个空值。
+
+```kotlin
+fun total(const a: String?, const b: String?): Int {
+    if (a == null || b == null) { return -1 }
+    return a.length + b.length
+}
+```
+
+完整示例见[联合判空和指令预算](../examples/guards/README.md)和[可空联系人](../examples/nullable/README.md)。
 
 ## 泛型和枚举
 

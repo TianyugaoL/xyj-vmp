@@ -19,46 +19,63 @@ internal fun Compiler.integerExpression() {
     if (typed) checkType(token, "Int", actual)
 }
 
-internal fun Compiler.predicate(level: Int = 0) {
-    val token = current
-    val actual = expression(level)
-    if (typed) checkType(token, "Bool", actual)
+// Each outcome records only the immutable locals known to be present on every
+// path producing it. A short-circuited operand may never have been evaluated.
+internal class NullGuard(
+    val yes: Set<Int> = emptySet(),
+    val no: Set<Int> = emptySet()
+) {
+    fun combine(and: Boolean, rhs: NullGuard): NullGuard {
+        if (this === NONE && rhs === NONE) return NONE
+        return if (and) {
+            NullGuard(yes + rhs.yes, no intersect (yes + rhs.no))
+        } else {
+            NullGuard(yes intersect (no + rhs.yes), no + rhs.no)
+        }
+    }
+
+    companion object {
+        val NONE = NullGuard()
+    }
 }
 
-internal fun Compiler.condition(token: Token, falseTarget: String) {
+internal fun Compiler.predicate(level: Int = 0): NullGuard {
+    val token = current
+    var guard = NullGuard.NONE
+    val actual = expression(level, onGuard = { guard = it })
+    if (typed) checkType(token, "Bool", actual)
+    return guard
+}
+
+internal fun Compiler.condition(token: Token, falseTarget: String): NullGuard {
     expect("(")
-    predicate()
+    val guard = predicate()
     expect(")")
     branch(token, VmCode.JZ, falseTarget)
+    return guard
 }
 
-// A fact belongs to one immutable local slot and only to the guarded path.
-// Use the exact token span so compound predicates cannot imply a false proof.
-internal data class NullGuard(val slot: Int, val presentWhen: Boolean)
-
-internal fun Compiler.nullGuard(start: Int, end: Int): NullGuard? {
-    if (end - start != 3) return null
-    val test = tokens[start + 1].text
-    if (test != "==" && test != "!=") return null
+private fun Compiler.nullGuard(start: Int, end: Int): NullGuard {
+    if (end - start != 3) return NullGuard.NONE
     val name = when {
         tokens[start].text == "null" -> tokens[start + 2].text
         tokens[start + 2].text == "null" -> tokens[start].text
-        else -> return null
+        else -> return NullGuard.NONE
     }
     val index = locals.indexOfLast { it.name == name }
-    val local = locals.getOrNull(index) ?: return null
-    if (!local.readOnly || local.type?.endsWith('?') != true) return null
-    return NullGuard(index, test == "!=")
+    val local = locals.getOrNull(index) ?: return NullGuard.NONE
+    if (!local.readOnly || local.type?.endsWith('?') != true) return NullGuard.NONE
+    return if (tokens[start + 1].text == "!=") NullGuard(yes = setOf(index)) else NullGuard(no = setOf(index))
 }
 
-internal inline fun <T> Compiler.withGuard(guard: NullGuard?, branch: Boolean, body: () -> T): T {
-    if (guard == null || guard.presentWhen != branch) return body()
-    val original = locals[guard.slot]
-    locals[guard.slot] = original.copy(type = original.type!!.dropLast(1))
+internal inline fun <T> Compiler.withGuard(slots: Set<Int>, body: () -> T): T {
+    if (slots.isEmpty()) return body()
+    val originals = slots.associateWith { locals[it] }
+    for ((slot, local) in originals) locals[slot] = local.copy(type = local.type!!.removeSuffix("?"))
     return try {
         body()
     } finally {
-        locals[guard.slot] = original
+        for ((slot, local) in originals) locals[slot] = local
     }
 }
 
@@ -68,22 +85,20 @@ internal fun Compiler.conditional(token: Token, onPresent: (Int) -> Unit): Boole
     var fallsThrough = false
     while (true) {
         val otherwise = builder.forwardTarget(label())
-        val start = pos + 1
-        condition(test, otherwise)
-        val guard = nullGuard(start, pos - 1)
-        val stops = withGuard(guard, true) { block() }
+        val guard = condition(test, otherwise)
+        val stops = withGuard(guard.yes) { block() }
         val hasElse = match("else")
         if (!stops && hasElse) branch(test, VmCode.JMP, end)
         builder.label(otherwise)
         fallsThrough = fallsThrough || !stops
         if (!hasElse) {
-            if (!fallsThrough && guard?.presentWhen == false) onPresent(guard.slot)
+            if (!fallsThrough) guard.no.forEach(onPresent)
             fallsThrough = true
             break
         }
         test = current
         if (match("if")) continue
-        if (!withGuard(guard, false) { block() }) fallsThrough = true
+        if (!withGuard(guard.no) { block() }) fallsThrough = true
         break
     }
     builder.label(end)
@@ -141,10 +156,14 @@ internal fun Compiler.equality(token: Token, left: String?, right: String?, nega
     }
 }
 
-internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSource: Boolean = false): String? {
+internal fun Compiler.expression(
+    minLevel: Int = 0, hint: String? = null, forSource: Boolean = false,
+    onGuard: ((NullGuard) -> Unit)? = null
+): String? {
     enterSyntax()
     val first = pos
-    var type = primary(hint, forSource)
+    var guard = NullGuard.NONE
+    var type = primary(hint, forSource) { guard = it }
     while (true) {
         val op = current
         val level = precedence[op.text] ?: break
@@ -152,13 +171,16 @@ internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSou
         if ((op.text == "-" || op.isMembership()) && startsWhenArm()) break
         pos++
         if (op.isMembership()) {
+            guard = NullGuard.NONE
             membership(op, type)
             type = "Bool"
         } else if (op.text == "&&" || op.text == "||") {
             if (typed) checkType(op, "Bool", type)
-            withGuard(nullGuard(first, pos - 1), op.text == "&&") {
+            val and = op.text == "&&"
+            val rhs = withGuard(if (and) guard.yes else guard.no) {
                 shortCircuit(op, level + 1)
             }
+            guard = guard.combine(and, rhs)
             type = "Bool"
         } else {
             val start = pos
@@ -197,10 +219,12 @@ internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSou
                     emit(op, binary.getValue(op.text))
                 }
             }
+            guard = if (isEquality) nullGuard(first, pos) else NullGuard.NONE
             type = if (isEquality || op.text in listOf("<", ">", "<=", ">=")) "Bool" else "Int"
         }
     }
     if (minLevel == 0 && current.text == "?:") {
+        guard = NullGuard.NONE
         val op = tokens[pos++]
         if (type == "null") {
             emit(op, VmCode.DROP)
@@ -214,8 +238,10 @@ internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSou
     if (minLevel == 0 && current.text == "?") {
         val question = tokens[pos++]
         if (typed) checkType(question, "Bool", type)
-        type = conditionalValue(question, ":", hint, nullGuard(first, pos - 1))
+        type = conditionalValue(question, ":", hint, guard)
+        guard = NullGuard.NONE
     }
+    onGuard?.invoke(guard)
     nesting--
     return type
 }
@@ -252,20 +278,20 @@ private fun Compiler.fallback(op: Token, type: String?, missing: String?): Strin
     return result
 }
 
-internal fun Compiler.conditionalValue(token: Token, separator: String, hint: String?, guard: NullGuard?): String? {
+internal fun Compiler.conditionalValue(token: Token, separator: String, hint: String?, guard: NullGuard): String? {
     val otherwise = builder.forwardTarget(label())
     val end = builder.forwardTarget(label())
     branch(token, VmCode.JZ, otherwise)
-    val yes = withGuard(guard, true) { expression(hint = hint) }
+    val yes = withGuard(guard.yes) { expression(hint = hint) }
     expect(separator)
     branch(token, VmCode.JMP, end)
     builder.label(otherwise)
-    val no = withGuard(guard, false) { expression(hint = hint) }
+    val no = withGuard(guard.no) { expression(hint = hint) }
     builder.label(end)
     return joinTypes(token, yes, no)
 }
 
-internal fun Compiler.shortCircuit(op: Token, rightLevel: Int) {
+internal fun Compiler.shortCircuit(op: Token, rightLevel: Int): NullGuard {
     val onZero = builder.forwardTarget(label())
     val end = builder.forwardTarget(label())
     branch(op, VmCode.JZ, onZero)
@@ -274,7 +300,7 @@ internal fun Compiler.shortCircuit(op: Token, rightLevel: Int) {
         branch(op, VmCode.JMP, end)
         builder.label(onZero)
     }
-    predicate(rightLevel)
+    val guard = predicate(rightLevel)
     emit(op, VmCode.PUSH, 0)
     emit(op, VmCode.NE)
     if (op.text == "&&") {
@@ -283,6 +309,7 @@ internal fun Compiler.shortCircuit(op: Token, rightLevel: Int) {
         emit(op, VmCode.PUSH, 0)
     }
     builder.label(end)
+    return guard
 }
 
 internal fun Compiler.endsArguments(index: Int): Boolean = tokens.getOrNull(index)?.text == ")" ||
@@ -611,7 +638,7 @@ internal fun Compiler.emitTabulate(token: Token) {
     emit(token, VmCode.RET)
 }
 
-internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
+internal fun Compiler.primary(hint: String?, forSource: Boolean, onGuard: (NullGuard) -> Unit): String? {
     val token = current
     var type: String? = "Int"
     when {
@@ -619,10 +646,9 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
             type = whenValue(hint)
         match("if") -> {
             expect("(")
-            val start = pos
-            predicate()
+            val guard = predicate()
             expect(")")
-            type = conditionalValue(token, "else", hint, nullGuard(start, pos - 1))
+            type = conditionalValue(token, "else", hint, guard)
         }
         token.text == "lambda" && token.text !in signatures && match("lambda") -> type = closure(token, hint = hint)
         token.text == "{" -> type = closure(token, hint = hint)
@@ -657,7 +683,8 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
         }
         match("!") -> {
             type = "Bool"
-            predicate(Int.MAX_VALUE)
+            val inner = predicate(Int.MAX_VALUE)
+            onGuard(NullGuard(inner.no, inner.yes))
             emit(token, VmCode.PUSH, 0)
             emit(token, VmCode.EQ)
         }
@@ -672,7 +699,7 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
             }
         }
         match("(") -> {
-            type = expression()
+            type = expression(onGuard = onGuard)
             expect(")")
         }
         match("null") -> {
@@ -765,6 +792,7 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
         current.text == "?" && tokens.getOrNull(pos + 1)?.text == "." ||
         current.text == "!" && tokens.getOrNull(pos + 1)?.text == "!") {
         if (startsWhenArm()) break
+        onGuard(NullGuard.NONE)
         if (current.text == "!") {
             val assertion = current
             if (!isHandle(type)) assertion.fail("Expected a reference before '!!'")

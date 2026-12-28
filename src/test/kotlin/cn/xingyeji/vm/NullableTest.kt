@@ -110,6 +110,40 @@ class NullableTest {
         """, 5, "outer value")
     }
 
+    @Test fun compoundGuardsRespectShortCircuitNegationAndJoins() {
+        val source = """
+            fun total(const a: String?, const b: String?): Int {
+                if (a == null || null == b || a.isEmpty()) { return -1 }
+                return a.length + b.length
+            }
+            fun main(): Int {
+                val a = readlnOrNull()
+                val b: String? = "abc"
+                val x = if (!(a == null || b == null)) a.length + b.length else 0
+                val y = (a != null && b != null && a.length > 0) ? b.length : 0
+                if ((a != null && a.isEmpty()) || (null != a && a.length == 1)) {
+                    return a.length
+                }
+                while (a != null && b != null) { return x + y + total(a, b) }
+                return total(a, b)
+            }
+        """
+        both(source, -1)
+        both(source, 0, "")
+        both(source, 1, "x")
+        both(source, 13, "xy")
+    }
+
+    @Test fun optimizedNullBranchesTestTheHandleDirectly() {
+        for (test in listOf("s == null", "null == s", "s != null", "null != s")) {
+            val source = "fun main(): Int { val s = readlnOrNull(); if ($test) { return 1 } return 2 }"
+            val code = VmCompiler(true).compile(source)
+            assertTrue((0 until code.size step 2).none { code[it] == VmCode.NULL_REF.code })
+            both(source, if ("==" in test) 1 else 2)
+            both(source, if ("==" in test) 2 else 1, "")
+        }
+    }
+
     @Test fun assertionEvaluatesOnceAndFaultsAtItsOwnSourceLine() {
         both("""
             global calls = 0
@@ -140,6 +174,10 @@ class NullableTest {
             "val a = readlnOrNull(); if (a != null) { print(a.length) } return a.length" to "Cannot access",
             "val a = readlnOrNull(); if (a != null || a.length == 2) { return 1 } return 0" to "Cannot access",
             "val a: Array<String> = [null]; return 0" to "Expected String, got null",
+            "val a = readlnOrNull(); if (a != null || true) { return a.length } return 0" to "Cannot access",
+            "val a = readlnOrNull(); if (!(a != null)) { return a.length } return 0" to "Cannot access",
+            "val a = readlnOrNull(); if ((a != null) == false) { return a.length } return 0" to "Cannot access",
+            "val a = readlnOrNull(); if (a == null && false) { return 0 } return a.length" to "Cannot access",
             "return 1!!" to "Expected a reference"
         )
         for ((body, message) in cases) for (level in listOf(false, true)) {

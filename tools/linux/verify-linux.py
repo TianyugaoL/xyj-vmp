@@ -289,6 +289,9 @@ def verify(root, work, d8):
     listing = run(vm, "disassemble", flow / "sample.vmasm")
     analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
     require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
+    guards = examples / "guards/main.xyj"
+    run(vm, "fmt", "--check", guards)
+    run(vm, "check", "--both", "--max-instructions=130", guards)
     nullable = examples / "nullable/main.xyj"
     run(vm, "fmt", "--check", nullable)
     report = run(vm, "check", "--both", nullable)
@@ -296,6 +299,9 @@ def verify(root, work, d8):
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
         require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
+        for data, expected in (("Li\n山\n", "Li 山 (3)"), ("Li\n", "Missing name"), ("\n山\n", "Missing name")):
+            output = run(vm, "run", level, "--quiet", "--verify-refs", "--verify-assigned", guards, stdin=data)
+            require(output == [expected], output)
         archive = work / f"nullable{level}.xyjar"
         run(vm, "compile", level, nullable, archive)
         for program, flags in ((nullable, [level]), (archive, [])):

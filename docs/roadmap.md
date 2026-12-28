@@ -2,7 +2,7 @@
 
 ## 当前进展
 
-XYJ 已支持[可空引用](xyj-types.md#可空引用)、简单判空后的类型收窄和 `readlnOrNull()`。新增 `NULL_REF` 指令，`vmp check --both` 可比较两档优化的指令数。[联系人示例](../examples/nullable/README.md)覆盖源码和可执行包的输入边界。
+XYJ 已支持[可空引用](xyj-types.md#可空引用)、[复合条件判空](../examples/guards/README.md)后的类型收窄和 `readlnOrNull()`。新增 `NULL_REF` 指令，`vmp check --both` 可比较两档优化的指令数，配合 `--max-instructions=N` 限制 O1 的静态指令数。[联系人示例](../examples/nullable/README.md)覆盖源码和可执行包的输入边界。
 
 本轮从 `f6a6828` 开始，Linux JDK 17 验收见[候选包与迁移](release.md)。以下清单按实际验证范围登记。第 7～12 个月的 A、B、C 为条件选项，继续保留原决策条件。
 
