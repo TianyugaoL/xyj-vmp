@@ -307,13 +307,41 @@ internal fun Compiler.subscript(owner: String?, assignment: Boolean = false): Su
     return Subscript(fields[index].type.specialize(bindings), if (optimize) index else null)
 }
 
+// Ordinary positional calls allocate no order list. A named argument starts
+// tracking the slots already filled, including a possible extension receiver.
+private inline fun Compiler.argumentOrder(
+    callee: Token, count: Int, order: MutableList<Int>?, lookup: (String) -> Int
+): MutableList<Int>? {
+    val label = current
+    if (tokens.getOrNull(pos + 1)?.text != "=") {
+        if (order != null) label.fail("Positional argument after named argument")
+        return null
+    }
+    val slot = lookup(label.text)
+    if (slot < 0) label.fail("Unknown parameter '${label.text}' for '${callee.text}'")
+    val slots = order ?: MutableList(count) { it }
+    if (slot in slots) label.fail("Duplicate argument '${label.text}'")
+    slots += slot
+    pos += 2
+    return slots
+}
+
 internal fun Compiler.construct(token: Token, fields: List<Compiler.Field>): String {
     val params = recordParams.getValue(token.text)
     val bindings = TypeBindings(params)
     emit(token, VmCode.PUSH, fields.size)
     emit(token, VmCode.ALLOC)
-    for ((i, field) in fields.withIndex()) {
-        if (i > 0) expect(",")
+    var order: MutableList<Int>? = null
+    for (count in fields.indices) {
+        if (order != null && (current.text == ")" || current.text == "," && tokens.getOrNull(pos + 1)?.text == ")")) {
+            val supplied = order
+            val missing = fields.indices.first { it !in supplied }
+            current.fail("Missing required argument '${fields[missing].name}'")
+        }
+        if (count > 0) expect(",")
+        order = argumentOrder(token, count, order) { name -> fields.indexOfFirst { it.name == name } }
+        val i = order?.last() ?: count
+        val field = fields[i]
         emit(token, VmCode.DUP)
         if (!optimize) emit(token, VmCode.PUSH, i)
         val argument = current
@@ -446,6 +474,7 @@ internal fun Compiler.invoke(token: Token, type: String?): String {
     val args = type.arguments()
     for (i in 0 until args.lastIndex) {
         if (i > 0) expect(",")
+        if (tokens.getOrNull(pos + 1)?.text == "=") current.fail("Function values require positional arguments")
         checkType(current, args[i], expression(hint = args[i]))
     }
     if (args.lastIndex > 0) match(",")
@@ -729,8 +758,9 @@ internal fun Compiler.call(token: Token, bareLambda: Boolean = false, receiver: 
     val declared = signatures[token.text]
     val bindings = TypeBindings(declared?.types.orEmpty())
     var count = 0
-    fun bind(argument: Token, actual: String?) {
-        val parameter = declared?.parameters?.getOrNull(count)
+    var namedOrder: MutableList<Int>? = null
+    fun bind(argument: Token, actual: String?, index: Int = count) {
+        val parameter = declared?.parameters?.getOrNull(index)
         if (typed && declared?.typed == true && parameter != null && parameter.type == null) {
             if (actual != null && actual.dependsOn(generics)) argument.fail("Annotate generic callee parameters")
             parameter.type = actual
@@ -744,16 +774,30 @@ internal fun Compiler.call(token: Token, bareLambda: Boolean = false, receiver: 
     // The receiver is already on the stack. Bind it before inferring lambda parameters.
     if (receiver != null) bind(token, receiver)
     fun argument(trailing: Boolean) {
+        if (trailing) {
+            namedOrder?.let {
+                val params = checkNotNull(declared).parameters
+                if (params.lastIndex in it) current.fail("Duplicate argument '${params.last().name.text}'")
+                it += params.lastIndex
+            }
+        } else {
+            namedOrder = argumentOrder(token, count, namedOrder) { name ->
+                val params = declared?.parameters ?: current.fail("Named arguments require a declared function")
+                params.indexOfFirst { it.name.text == name }
+            }
+        }
+        val index = namedOrder?.last() ?: count
         val argument = current
-        val hint = declared?.parameters?.getOrNull(count)?.type?.let(bindings::argumentHint)
-        bind(argument, if (trailing) closure(argument, hint = hint) else expression(hint = hint))
+        if (namedOrder != null && count == 0 && endsArguments(pos + 1)) checkManagedUse(argument, "clean up", token.text)
+        val hint = declared?.parameters?.getOrNull(index)?.type?.let(bindings::argumentHint)
+        bind(argument, if (trailing) closure(argument, hint = hint) else expression(hint = hint), index)
     }
     if (!bareLambda && !match(")")) {
         do { argument(trailing = false) } while (match(",") && current.text != ")")
         expect(")")
     }
-    if (trailingLambda() && declared != null && count == declared.parameters.lastIndex &&
-        declared.parameters[count].type?.startsWith("Fn<") == true) argument(trailing = true)
+    if (trailingLambda() && declared != null && (count == declared.parameters.lastIndex || namedOrder != null) &&
+        declared.parameters.lastOrNull()?.type?.startsWith("Fn<") == true) argument(trailing = true)
     if ((token.text == "argc" || token.text == "arg") && token.text !in signatures) {
         val expected = if (token.text == "argc") 0 else 1
         if (count != expected) token.fail("${token.text} expects $expected arguments, got $count")
@@ -762,12 +806,20 @@ internal fun Compiler.call(token: Token, bareLambda: Boolean = false, receiver: 
     }
     val signature = signature(token)
     val total = signature.parameters.size
+    val order = namedOrder
+    if (order != null) {
+        for (i in 0 until signature.required) {
+            if (i !in order) token.fail("Missing required argument '${signature.parameters[i].name.text}'")
+        }
+    }
     if (count !in signature.required..total) {
         val expected = if (signature.required == total) "$total" else "${signature.required}..$total"
         token.fail("${token.text} expects $expected arguments, got $count")
     }
     if (signature.typed && (typed || signature.result == null && signature.parameters.all { it.type != null })) infer(token.text)
-    if (signature.runtimeDefaults && count < total) {
+    if (order != null && order.indices.any { order[it] != it }) {
+        branch(token, VmCode.CALL, namedTarget(token.text, order))
+    } else if (signature.runtimeDefaults && count < total) {
         branch(token, VmCode.CALL, "${token.text}@$count")
     } else {
         for (i in count until total) {

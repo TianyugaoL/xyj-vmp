@@ -284,6 +284,12 @@ def verify(root, work, d8):
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
         require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
+        named = examples / "named/main.xyj"
+        receipt = work / f"receipt{level}.xyjar"
+        run(vm, "compile", level, named, receipt)
+        for program, flags in ((named, [level]), (receipt, [])):
+            output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program)
+            require(output == ["total=720"], output)
         grades = examples / "grades"
         source = grades / "main.xyj"
         binary = work / f"grades{level}.vmp"

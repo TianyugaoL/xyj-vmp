@@ -26,6 +26,13 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
     private val labels = mutableMapOf<String, Int>()
     private val functions = mutableListOf<VmFunction>()
     private val loopCalls = mutableListOf<Int>()
+    private val sharedEntries = mutableMapOf<Int, Int>()
+
+    // A late named entry branches into an earlier body. Retain its ENTER and
+    // symbol too, so optimized archives never begin with an orphaned body.
+    fun shareBody(owner: String) {
+        sharedEntries[size] = labels.getValue(owner)
+    }
 
     // Keep instruction indices until dead code and redundant frame setup have been removed.
     fun function(
@@ -415,6 +422,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         for (root in roots) visit(root)
         while (count > 0) {
             val index = pending[--count]
+            if (sharedEntries.isNotEmpty()) sharedEntries[index]?.let(::visit)
             val ins = instructions[index]
             if (ins.target != null && (ins.op != VmCode.CALL || index !in inlined)) visit(ins.arg)
             if (ins.op != VmCode.RET && ins.op != VmCode.JMP) visit(index + 1)

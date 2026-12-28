@@ -273,6 +273,7 @@ internal class Compiler(
             if (tests == null && "main" !in entries) current.fail("Missing fun main in entry file")
         }
         if (tests != null && tests.names.isEmpty()) units.first().last().fail("No test_ functions in entry file")
+        emitNamedEntries()
         tabulateSource?.let(::emitTabulate)
         val roots = tests?.names?.map { entries.getValue(it) } ?: listOf(0)
         return builder.build(entries, globals, if (debug) constants.values else emptyMap(), roots)
@@ -589,8 +590,8 @@ internal class Compiler(
             // Function breakpoints stop after all defaults have been initialized, for every arity.
             entries["${fn.text}@${params.size}"] = entries.getValue(fn.text)
             entries[fn.text] = builder.size
-            builder.label(body)
         }
+        builder.label(body)
         pos = signature.body
         if (match("=")) {
             val result = current
@@ -611,6 +612,7 @@ internal class Compiler(
         }
         generics = emptyList()
         for (frame in frames) builder.setFrame(frame, peakLocals)
+        functionBodies[fn.text] = body to peakLocals
         val kind = if (fn.text == "main") VmFunction.Kind.MAIN else VmFunction.Kind.FUNCTION
         val parameterTypes = params.map { it.type }
         if (signature.runtimeDefaults) {
@@ -623,6 +625,75 @@ internal class Compiler(
                 builder.lowerTailCalls(fn.text, entryStart, params.size)
             }
             builder.function(fn.text, entryStart, kind, parameterTypes, resultType, peakLocals)
+        }
+    }
+
+    private val functionBodies = mutableMapOf<String, Pair<String, Int>>()
+    private data class NamedEntry(val name: String, val order: List<Int>)
+    private val namedEntries = mutableMapOf<NamedEntry, String>()
+    private val pendingEntries = ArrayDeque<NamedEntry>()
+
+    internal fun namedTarget(name: String, order: List<Int>): String {
+        val entry = NamedEntry(name, order.toList())
+        return namedEntries.getOrPut(entry) {
+            pendingEntries.addLast(entry)
+            "$name@named${namedEntries.size}"
+        }
+    }
+
+    // Each distinct argument order shares one entry. Evaluate explicit expressions
+    // in the caller's source order, then rearrange slots in the callee's own frame.
+    // Defaults can themselves request more entries, including a recursive call.
+    private fun emitNamedEntries() {
+        while (pendingEntries.isNotEmpty()) {
+            val entry = pendingEntries.removeFirst()
+            val (name, order) = entry
+            val target = namedEntries.getValue(entry)
+            val (unit, start) = bodies.getValue(name)
+            val fn = unit[start + 1]
+            val signature = signatures.getValue(name)
+            val params = signature.parameters
+            val (body, slots) = functionBodies.getValue(name)
+            tokens = unit
+            typed = signature.typed
+            generics = signature.types
+            resultType = signature.result
+            locals.clear()
+            peakLocals = slots
+            val pc = builder.size
+            entries[target] = pc
+            builder.shareBody(name)
+            builder.label(target)
+            emit(fn, VmCode.ENTER, order.size)
+            val frame = builder.size
+            emit(fn, VmCode.FRAME)
+            val supplied = BooleanArray(params.size)
+            for ((index, slot) in order.withIndex()) {
+                supplied[slot] = true
+                if (index != slot) emit(fn, VmCode.LOAD, index)
+            }
+            for (index in order.indices.reversed()) {
+                if (order[index] != index) emit(fn, VmCode.STORE, order[index])
+            }
+            // Reserve later arguments against temporary slots in default expressions.
+            // Only earlier parameters are visible by name.
+            for (i in params.indices) declare(fn.copy(text = "@arg$i"), 0)
+            for ((i, param) in params.withIndex()) {
+                if (!supplied[i]) {
+                    if (param.constant != null) {
+                        emit(param.name, VmCode.PUSH, param.constant)
+                    } else {
+                        pos = checkNotNull(param.defaultStart)
+                        checkType(param.name, param.type, expression())
+                    }
+                    emit(param.name, VmCode.STORE, i)
+                }
+                locals[i] = Local(param.name.text, param.readOnly, builder.size, null, param.type, param.type != null)
+            }
+            branch(fn, VmCode.JMP, body)
+            builder.setFrame(frame, peakLocals)
+            builder.function(target, pc, VmFunction.Kind.FUNCTION, order.map { params[it].type }, signature.result, peakLocals)
+            leaveScope(0)
         }
     }
 

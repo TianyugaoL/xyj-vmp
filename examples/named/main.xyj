@@ -1,0 +1,14 @@
+// Format a receipt after a discount. All amounts are integer cents.
+class Item(val name: String, val price: Int)
+
+fun subtotal(item: Item, quantity: Int = 1, discount: Int = 0): Int =
+    item.price * quantity - discount
+
+fun main(): Int {
+    val tea = Item(price = 250, name = "Tea")
+    val first = subtotal(tea, discount = 30)
+    val second = subtotal(quantity = 2, item = tea)
+    val total = first + second
+    println("total=$total")
+    return total
+}
