@@ -7,6 +7,45 @@ import cn.xingyeji.vmp.vm.runtime.*
 import kotlin.test.*
 
 class ExecutionTest {
+    @Test fun duplicateTestKeepsTheOnlyHeapRootAcrossCollection() {
+        val code = VmAssembler().assemble("""
+            MANAGE
+            PUSH 1
+            ALLOC
+            DUP
+            JNZ keep
+            RET
+            keep: PUSH 3
+            ALLOC
+            DROP
+            PUSH 3
+            ALLOC
+            DROP
+            LEN
+            RET
+        """)
+        for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+            val vm = VmMachine(100, 2)
+            val observed = vm.debug(program, environment = VmEnvironment(8))
+            val fast = vm.debug(program, environment = VmEnvironment(8))
+            assertEquals(1, observed.resume().result)
+            assertEquals(1, fast.finish())
+            assertEquals(observed.stats(), fast.stats())
+        }
+    }
+
+    @Test fun guardedLocalLoadsPreserveStepsPeakAndFaultSnapshots() {
+        for (jump in listOf("JZ", "JNZ")) {
+            val code = VmAssembler().assemble("LOAD 0\nDUP\n$jump done\nADDI 1\ndone: RET")
+            for (program in listOf(code, VmProgram.fromByteArray(code.toByteArray()))) {
+                for (value in listOf(0, 42)) {
+                    for (limit in 1..5) compare(program, intArrayOf(value), limit, capacity = 2)
+                    compare(program, intArrayOf(value), capacity = 1)
+                }
+            }
+        }
+    }
+
     @Test fun immediateArithmeticKeepsStackBoundsAndFaultSnapshots() {
         for (op in listOf("ADDI", "SUBI", "MULI")) {
             for (value in listOf(Int.MIN_VALUE, -64, 0, 64, Int.MAX_VALUE)) {

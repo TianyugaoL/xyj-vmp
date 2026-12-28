@@ -39,7 +39,7 @@ def compare(old, new):
                         raise SystemExit(f"Runtime mismatch: {line}")
                     seen.add(case)
                     report.writerow([index + 1, name, case, *key, fields["us"], fields["bytes"], rss])
-                if len(seen) != 6 or seen != expected.keys():
+                if seen != {"mix", "frame", "gc", "staged", "empty", "guarded", "retained"}:
                     raise SystemExit("Incomplete runtime benchmark")
             versions.reverse()
 

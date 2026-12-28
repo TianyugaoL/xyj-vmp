@@ -56,6 +56,8 @@ class RuntimeBench {
         measure("staged", loop + "LOAD 0\nCALL f\nSTORE 1\n" + next
                 + "f: ENTER 1\nFRAME 32\nLOAD 0\nSTORE 31\nFRAME 64\nLOAD 31\nLOAD 63\nADD\nSTORE 63\nLOAD 63\nRET", 1);
         measure("empty", "MANAGE\n" + loop + "PUSH 0\nALLOC\nLEN\nSTORE 1\n" + next, 0);
+        measure("guarded", "MANAGE\nPUSH 3\nALLOC\nSTORE 2\n" + loop
+                + "LOAD 2\nDUP\nJZ missing\nLEN\nSTORE 1\n" + next + "missing: DROP\nPUSH -1\nRET", 3);
         measure("retained", "MANAGE\nPUSH 1\nALLOC\nSTORE 2\nLOAD 2\nPUSH 0\nPUSH 2\nALLOC\nASET\n" + loop
                 + "PUSH 0\nALLOC\nDROP\nLOAD 2\nPUSH 0\nAGET\nLEN\nSTORE 1\n" + next, 2);
     }

@@ -461,6 +461,20 @@ class VmSession internal constructor(
         sp--
     }
 
+    // DUP followed by a consuming test leaves the original value and tag intact.
+    // Fall back to single steps whenever the intermediate state can be observed.
+    private fun tryDuplicateTest(): Boolean {
+        if (!code.validated || cancelled || pc > code.size - 4 || stepLimit - steps < 2 ||
+            sp == base || sp == stackCapacity) return false
+        val test = fetch(pc + 2)
+        if (test.opcode != Op.JZ && test.opcode != Op.JNZ) return false
+        stackPeak = maxOf(stackPeak, sp + 1)
+        pc = if ((peek() == 0) == (test.opcode == Op.JZ)) test.operand else pc + 4
+        steps += 2
+        pausedAtBreakpoint = false
+        return true
+    }
+
     // Run-only shortcut for local updates and loop tests. On any potential fault,
     // execute normally so the failing instruction and partial stack remain observable.
     private fun tryLocalSequence(left: Int): Boolean {
@@ -563,7 +577,10 @@ class VmSession internal constructor(
         var nextPc = pc + 2
         when (rawCode) {
             Op.PUSH -> push(operand)
-            Op.DUP -> push(peek(), stackRefs?.get(sp - 1) == true)
+            Op.DUP -> {
+                if (batch && tryDuplicateTest()) return
+                push(peek(), stackRefs?.get(sp - 1) == true)
+            }
             Op.LOAD -> {
                 val value = locals[localIndex(operand, rawCode)]
                 if (batch && tryLocalSequence(value)) return
