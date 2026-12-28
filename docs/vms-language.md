@@ -18,7 +18,7 @@ XYJ 是 VMP 的高层源语言，最终编译为 VMP 字节码。本文列出当
 保留字固定包括：
 
 ```text
-import global fun let return if else while for break continue true false
+import global fun let return if else while for break continue true false null
 ```
 
 `print`、`writeln`、`free`、`alloc`、`len`、`readln` 也不能作为普通标识符使用。
@@ -158,6 +158,7 @@ fun main() {
 - `a.size` 返回数组元素数，`text.length` 返回字符串的 Unicode 码点数，例如 `"A🌍".length` 为 2。两者只读。类型未知时可用 `len`。结构体同名字段仍按字段定义读写。
 - `a[i]` 读取元素，`a[i] = value;` 写入元素；
 - `free(a);` 释放数组；
+- `readlnOrNull()` 返回 `String?`，输入结束返回 `null`，空行返回空字符串。参见[可空引用](xyj-types.md#可空引用)。
 - `readln()` 读取一行，返回码点数组句柄；输入结束返回 0，空行返回长度为 0 的有效数组；
 - `writeln(a);` 按 Unicode 码点输出文本，`print(n);` 输出整数；
 - 字符串字面量一般创建新的托管码点数组；

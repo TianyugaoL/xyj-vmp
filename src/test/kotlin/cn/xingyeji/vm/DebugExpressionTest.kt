@@ -26,6 +26,19 @@ class DebugExpressionTest {
         }
     }
 
+    @Test fun debuggerRecognizesNullInWatchesAndBreakpointConditions() = withSource("""
+        fun main() {
+            val s: String? = null
+            return s?.length ?: 42
+        }
+    """) { file ->
+        for (level in listOf("-O0", "-O1")) {
+            val lines = debug("b :3 if s == null\nc\neval s != null\nc", level, file)
+            assertContains(lines, "s != null = 0")
+            assertEquals("result=42", lines.last())
+        }
+    }
+
     @Test fun heapCommandShowsLiveAllocationsWithSourceLocations() = withSource("""
         fun main(){
             let a=[42];

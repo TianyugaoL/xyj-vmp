@@ -17,12 +17,23 @@ internal fun Compiler.block(scopeStart: Int = locals.size): Boolean {
 
 internal fun Compiler.statements(scopeStart: Int, insideCase: Boolean = false): Boolean {
     var terminated = false
+    var restored: MutableMap<Int, Compiler.Local>? = null
     while (current.text != "}") {
         if (insideCase && (current.text == "case" || current.text == "default")) break
         if (current.text.isEmpty()) current.fail("Expected '}'")
         if (terminated) current.fail("Unreachable statement")
-        terminated = statement(scopeStart)
+        val token = current
+        terminated = if (match("if")) conditional(token) { index ->
+            // The null path terminated. Keep the fact until this block exits.
+            val local = locals[index]
+            if (index < scopeStart) {
+                if (restored == null) restored = mutableMapOf()
+                restored!![index] = local
+            }
+            locals[index] = local.copy(type = local.type!!.dropLast(1))
+        } else statement(scopeStart)
     }
+    restored?.forEach { (index, local) -> locals[index] = local }
     if (!terminated) {
         releaseSince(scopeStart)
         if (locals.size > scopeStart) emit(current, VmCode.CLEAR, scopeStart)
@@ -55,7 +66,6 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
             emit(token, VmCode.RET)
             return true
         }
-        match("if") -> return conditional(token)
         token.text == "switch" && hasParenthesizedBlock() -> return switchStatement(token)
         match("for") -> {
             forLoop(token)
@@ -80,8 +90,10 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
             val loop = Control()
             controls.addLast(loop)
             loopHeader(loop.start, loop)
+            val start = pos + 1
             condition(token, loop.end)
-            if (!block()) branch(token, VmCode.JMP, loop.start)
+            val guard = nullGuard(start, pos - 1)
+            if (!withGuard(guard, true) { block() }) branch(token, VmCode.JMP, loop.start)
             builder.label(loop.end)
             controls.removeLast()
             return false
@@ -151,7 +163,10 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
                 val right = expression()
                 endArguments()
                 // Raw VM assertions can also compare handles or diagnose an invalid array at runtime.
-                if ((textComparison(left, right) || left in arithmetic) && function.text != "assertArrayEq") {
+                if ((left.isNullable() || right.isNullable()) && function.text != "assertArrayEq") {
+                    equality(function, left, right, negate = function.text == "assertNe")
+                    emit(function, VmCode.ASSERT)
+                } else if ((textComparison(left, right) || left in arithmetic) && function.text != "assertArrayEq") {
                     if (left in arithmetic) {
                         checkType(function, left, right)
                         wideOperation(function, checkNotNull(left), "==")
@@ -182,6 +197,7 @@ internal fun Compiler.declareInitializedLocal(scopeStart: Int, readOnly: Boolean
     val type = annotation()
     expect("=")
     val actual = expression(hint = type)
+    if (type == null && actual == "null") variable.fail("Specify a nullable type for '${variable.text}'")
     checkType(variable, type, actual)
     val cleanup = release?.let { keyword ->
         val function = if (match("with")) name() else null
@@ -285,6 +301,7 @@ internal fun Compiler.forLoop(token: Token) {
         if (pair) expect(")")
         expect("in")
         val iterable = expression(forSource = true)
+        iterable.requirePresent(item)
         if (current.text in rangeOperators || current.text == ".") {
             if (index != null) index.fail("Indexed iteration requires an array")
             if (typed && current.text != ".") checkType(item, "Int", iterable)
@@ -776,8 +793,7 @@ internal fun Compiler.whenValue(hint: String?): String? {
         inWhenResult = true
         val actual = expression(hint = hint)
         inWhenResult = outer
-        if (!first && typed) checkType(value, result, actual)
-        result = if (first || result == actual) actual else null
+        result = if (first) actual else joinTypes(value, result, actual)
         first = false
         endStatement()
         if (fallback) {

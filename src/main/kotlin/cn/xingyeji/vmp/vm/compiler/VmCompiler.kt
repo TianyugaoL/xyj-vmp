@@ -52,7 +52,7 @@ internal class TestEntries {
     val initial = IntArray(VmCode.GLOBAL_COUNT)
 }
 
-internal val keywords = setOf("import", "global", "fun", "let", "return", "if", "else", "while", "for", "break", "continue", "true", "false")
+internal val keywords = setOf("import", "global", "fun", "let", "return", "if", "else", "while", "for", "break", "continue", "true", "false", "null")
 internal val commands = mapOf("print" to VmCode.PRINT, "writeln" to VmCode.WRITELN, "free" to VmCode.FREE)
 internal val builtins = mapOf("alloc" to VmCode.ALLOC, "len" to VmCode.LEN, "readln" to VmCode.READLN)
 internal val comparisons = mapOf(
@@ -363,7 +363,10 @@ internal class Compiler(
             else -> args.size == recordParams[base].orEmpty().size
         }
         if (!valid) type.fail("Invalid type arguments for $base")
-        return if (args.isEmpty()) base else args.joinToString(",", "$base<", ">")
+        val spelling = if (args.isEmpty()) base else args.joinToString(",", "$base<", ">")
+        if (!match("?")) return spelling
+        if (!isHandle(spelling)) type.fail("Only String, Array and record types can be nullable, got $spelling")
+        return "$spelling?"
     }
 
     internal fun enumDeclaration() {
@@ -389,10 +392,11 @@ internal class Compiler(
             (right == "String" && left == null)
 
     internal fun checkType(token: Token, expected: String?, actual: String?) {
-        if (expected == "Array" && actual?.startsWith("Array<") == true) return
-        if (expected != null && actual != null && expected != actual) {
-            token.fail("Expected $expected, got $actual")
-        }
+        if (expected == actual || expected == null || actual == null) return
+        if (expected.endsWith('?') && (actual == "null" || actual == expected.dropLast(1))) return
+        if (expected == "Array?" && actual.startsWith("Array<")) return
+        if (expected == "Array" && actual.startsWith("Array<") && !actual.isNullable()) return
+        token.fail("Expected $expected, got $actual")
     }
 
     private fun recordDeclaration(constructor: Boolean) {
@@ -420,6 +424,8 @@ internal class Compiler(
     internal fun globalDeclaration(readOnly: Boolean) {
         val variable = name()
         val type = annotation()
+        // Mutable global slots already start at zero. Do not treat null as an integer constant.
+        if (!readOnly && type.isNullable() && current.text == "=" && tokens[pos + 1].text == "null") pos += 2
         if (type != null) {
             if (type != "Int" && type != "Bool" && (readOnly || current.text == "=")) {
                 variable.fail("Initialize global references inside a function")
@@ -477,6 +483,9 @@ internal class Compiler(
                 val start = if (match("=")) pos else null
                 var constant: Int? = null
                 if (start != null) {
+                    if (type == null && current.text == "null" && tokens[pos + 1].text in listOf(",", ")")) {
+                        parameter.fail("Specify a nullable type for '${parameter.text}'")
+                    }
                     if (fn.text == "main") parameter.fail("main parameters cannot have defaults")
                     // Locate the delimiter without evaluating calls or looking up later signatures.
                     val delimiters = ArrayDeque<String>()

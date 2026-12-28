@@ -51,6 +51,7 @@ internal class ReadOnlyExpression(
             "(" -> parse(0, depth + 1, evaluate).also { expect(")") }
             "true" -> 1
             "false" -> 0
+            "null" -> if (session != null) 0 else token.fail("Expected an integer constant")
             "-" -> if (current.isMinMagnitude()) tokens[pos++].integer(negative = true)
                 else -parse(Int.MAX_VALUE, depth + 1, evaluate)
             "!" -> if (parse(Int.MAX_VALUE, depth + 1, evaluate) == 0) 1 else 0

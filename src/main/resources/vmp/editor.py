@@ -13,7 +13,7 @@ from urllib.request import url2pathname
 
 COMPILER = sys.argv[1:5]
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
-KEYWORDS = "public private import as fun const global struct class enum lambda let val var return if else when for in while do switch case default break continue true false Int String Bool Array Fn Long Float".split()
+KEYWORDS = "public private import as fun const global struct class enum lambda let val var return if else when for in while do switch case default break continue true false null Int String Bool Array Fn Long Float".split()
 
 
 OPERATORS = re.compile(r"\?[.:]|!in\b|>>>=?|>>=?|<<=?|=>|->|[!<>=+*/%&|^-]=|&&|[|][|]|[+][+]|--|[=+*/%&|^?-]")
@@ -109,6 +109,13 @@ def format_text(source):
 
     # Preserve short, single-line Kotlin-style blocks and spaces between declarations.
     tokens = list(pieces(source.removeprefix("\ufeff")))
+    def type_suffix(index):
+        for j in range(index + 1, len(tokens)):
+            token = tokens[j]
+            if token == "\n" or not token.isspace():
+                return token in ("=", ",", ")", ";", "{", "}", "\n") or token.startswith(">")
+        return True
+
     inline = set()
     start = None
     for i, token in enumerate(tokens):
@@ -146,6 +153,9 @@ def format_text(source):
                 flush()
             else:
                 pending = True
+        elif token == "?" and line and (line[-1].isalnum() or line.endswith((">", "_"))) and type_suffix(i):
+            line += "?"
+            pending = False
         elif token in SPACED or (token in ("+", "-") and line and
                                  line[-1] not in "(,[=+*/%:?!~-<>&|^" and
                                  not re.search(r"(?:\breturn|[0-9][eE])$", line)):

@@ -289,9 +289,20 @@ def verify(root, work, d8):
     listing = run(vm, "disassemble", flow / "sample.vmasm")
     analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
     require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
+    nullable = examples / "nullable/main.xyj"
+    run(vm, "fmt", "--check", nullable)
+    report = run(vm, "check", "--both", nullable)
+    require(any("O0=" in row and "O1=" in row and "delta=" in row for row in report), report)
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
         require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
+        archive = work / f"nullable{level}.xyjar"
+        run(vm, "compile", level, nullable, archive)
+        for program, flags in ((nullable, [level]), (archive, [])):
+            for data, expected in (("", "No contact"), ("Li\n", "Contact Li (-1)"),
+                                   ("Li\n\n", "Contact Li (0)"), ("Li\n🌍\n", "Contact Li (1)")):
+                output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program, stdin=data)
+                require(output == [expected], output)
         lines = examples / "input/main.xyj"
         run(vm, "fmt", "--check", lines)
         binary = work / f"input{level}.vmp"

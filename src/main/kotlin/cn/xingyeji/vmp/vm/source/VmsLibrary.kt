@@ -2,7 +2,7 @@ package cn.xingyeji.vmp.vm.source
 
 internal object VmsLibrary {
     val defaultBuiltins = listOf(
-        "arrayOf", "println", "tabulate", "len", "alloc", "readln", "print",
+        "arrayOf", "println", "tabulate", "len", "alloc", "readln", "readlnOrNull", "print",
         "writeln", "assert", "assertEq", "assertNe", "assertArrayEq", "argc", "arg", "free"
     )
 

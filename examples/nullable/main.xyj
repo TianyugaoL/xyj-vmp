@@ -1,0 +1,20 @@
+class Contact(val name: String, val note: String?)
+
+fun describe(const contact: Contact?, prefix: String? = null): String {
+    if (contact == null) {
+        return "No contact"
+    }
+    else {
+        val name = contact.name
+        val size = contact.note?.length ?: -1
+        val title = prefix ?: "Contact"
+        return "$title $name ($size)"
+    }
+}
+
+fun main(): Int {
+    val name = readlnOrNull()
+    val contact: Contact? = if (name == null) null else Contact(name, readlnOrNull())
+    println(describe(contact))
+    return 0
+}

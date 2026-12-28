@@ -4,22 +4,27 @@ import cn.xingyeji.vmp.vm.model.VmCode
 import cn.xingyeji.vmp.vm.source.Token
 
 /** Structured representation of canonical XYJ type spellings (e.g. `Array<Fn<Int,Bool>>`). */
-internal data class VmsType(val name: String, val arguments: List<VmsType> = emptyList()) {
+internal data class VmsType(
+    val name: String, val arguments: List<VmsType> = emptyList(), val nullable: Boolean = false
+) {
     val isGeneric get() = arguments.isNotEmpty()
     val isFunction get() = name == "Fn" && arguments.isNotEmpty()
 
     fun specialize(types: Map<String, VmsType>): VmsType =
         if (!isGeneric) types[name] ?: this
-        else VmsType(name, arguments.map { it.specialize(types) })
+        else VmsType(name, arguments.map { it.specialize(types) }, nullable)
 
     fun dependsOn(parameters: Collection<String>): Boolean =
         name in parameters || arguments.any { it.dependsOn(parameters) }
 
     override fun toString(): String =
-        if (arguments.isEmpty()) name else arguments.joinToString(",", "$name<", ">")
+        (if (arguments.isEmpty()) name else arguments.joinToString(",", "$name<", ">")) + if (nullable) "?" else ""
 
     companion object {
         fun parse(spelling: String): VmsType {
+            if (spelling.length > 1 && spelling.endsWith('?')) {
+                return parse(spelling.dropLast(1)).copy(nullable = true)
+            }
             val open = spelling.indexOf('<')
             if (open < 0) return VmsType(spelling)
             val head = spelling.substring(0, open)
@@ -67,7 +72,10 @@ internal class TypeBindings(private val parameters: List<String>) {
     }
 
     fun bind(token: Token, formal: String, actual: String) {
-        bind(token, VmsType.parse(formal), VmsType.parse(actual))
+        val target = VmsType.parse(formal)
+        if (target.nullable && actual == "null") return
+        val value = VmsType.parse(actual)
+        bind(token, target, if (target.nullable) value.copy(nullable = true) else value)
     }
 
     private fun bind(token: Token, formal: VmsType, actual: VmsType) {
@@ -75,7 +83,7 @@ internal class TypeBindings(private val parameters: List<String>) {
             val old = bound.putIfAbsent(formal.name, actual)
             if (old != null && old != actual) token.fail("Expected $old, got $actual")
         } else if (formal != actual || parameters.isNotEmpty()) {
-            if (formal.name != actual.name || formal.arguments.size != actual.arguments.size) {
+            if (formal.nullable != actual.nullable || formal.name != actual.name || formal.arguments.size != actual.arguments.size) {
                 token.fail("Expected $formal, got $actual")
             }
             for (i in formal.arguments.indices) bind(token, formal.arguments[i], actual.arguments[i])
@@ -106,3 +114,20 @@ internal fun Token.isFloatLiteral() = text.firstOrNull()?.isDigit() == true &&
     ('.' in text || text.endsWith("f", true) || text.contains("e", true))
 
 internal fun Token.isLongLiteral() = text.firstOrNull()?.isDigit() == true && text.endsWith("L")
+
+internal fun String?.isNullable() = this != null && (this == "null" || endsWith('?'))
+
+internal fun String?.requirePresent(token: Token) {
+    if (isNullable()) token.fail("Cannot access $this directly. Check for null or use ?. with ?:")
+}
+
+internal fun Compiler.joinTypes(token: Token, left: String?, right: String?): String? {
+    if (left == right) return left
+    if (left == "null" && isHandle(right)) return right!!.removeSuffix("?") + "?"
+    if (right == "null" && isHandle(left)) return left!!.removeSuffix("?") + "?"
+    if (left != null && right != null && left.removeSuffix("?") == right.removeSuffix("?")) {
+        return if (left.isNullable()) left else right
+    }
+    if (typed) checkType(token, left, right)
+    return null
+}
