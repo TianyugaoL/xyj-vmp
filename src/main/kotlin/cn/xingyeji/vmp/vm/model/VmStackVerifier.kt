@@ -162,7 +162,7 @@ internal class VmStackVerifier(
 
             // Keep this exhaustive so adding an opcode requires defining its stack contract.
             val next = when (op) {
-                PUSH, LOAD, GLOAD, READLN, ARGC -> effect(0, 1)
+                PUSH, NULL_REF, LOAD, GLOAD, READLN, ARGC -> effect(0, 1)
                 STORE, GSTORE, DROP, FREE, ASSERT, PRINT, WRITELN, FPRINT, LPRINT -> effect(1, 0)
                 ASSERT_EQ, ASSERT_NE, ASSERT_ARRAY_EQ, SETFIELD, POP2 -> effect(2, 0)
                 ASET -> effect(3, 0)

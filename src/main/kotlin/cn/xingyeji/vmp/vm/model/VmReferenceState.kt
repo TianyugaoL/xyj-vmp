@@ -122,7 +122,7 @@ internal data class VmReferenceState private constructor(
                     LOAD -> if (arg < VmCode.LOCAL_LIMIT) locals[arg] else Value.UNKNOWN
                     CALL, INVOKE -> callResult
                     NEG -> Value.of(true, stack.nonzero.testBit(0))
-                    GLOAD, AGET, GETFIELD, READLN -> Value.UNKNOWN
+                    GLOAD, AGET, GETFIELD, READLN, NULL_REF -> Value.UNKNOWN
                     ARG, ALLOC, CONCAT, I2TEXT, B2TEXT, L2TEXT, F2TEXT, I2L, F2L, LBOX,
                     LNEG, LNOT, LADD, LSUB, LMUL, LDIV, LREM, LAND, LOR, LXOR, LSHL, LSHR, LUSHR -> Value.NONZERO
                     else -> Value.SCALAR

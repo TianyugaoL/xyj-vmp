@@ -577,6 +577,7 @@ class VmSession internal constructor(
         var nextPc = pc + 2
         when (rawCode) {
             Op.PUSH -> push(operand)
+            Op.NULL_REF -> push(0)
             Op.DUP -> {
                 if (batch && tryDuplicateTest()) return
                 push(peek(), stackRefs?.get(sp - 1) == true)

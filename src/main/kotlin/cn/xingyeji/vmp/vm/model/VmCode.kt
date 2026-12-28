@@ -111,6 +111,7 @@ internal object Op {
     const val ADDI = 0x6B
     const val SUBI = 0x6C
     const val MULI = 0x6D
+    const val NULL_REF = 0x6E
     const val RET = 0x00
 }
 
@@ -224,7 +225,8 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     DEC(Op.DEC, true),
     ADDI(Op.ADDI, true),
     SUBI(Op.SUBI, true),
-    MULI(Op.MULI, true);
+    MULI(Op.MULI, true),
+    NULL_REF(Op.NULL_REF, false);
 
     internal val isImmediateArithmetic get() = code in Op.ADDI..Op.MULI
     internal val hasSignedOperand get() = this == PUSH || isImmediateArithmetic

@@ -12,6 +12,23 @@ import kotlin.test.*
 class BytecodeTest {
     private val vm = VmMachine()
 
+    @Test fun nullHandleHasItsOwnOpcodeAndPreservesIntegerChecks() {
+        val program = VmBuilder().pushNull().ret().build()
+        val assembler = VmAssembler()
+        assertEquals(program.words, assembler.assemble("NULL_REF\nRET").words)
+        assertEquals(0x6e, program[0])
+        assertEquals(0x6e, program.toByteArray()[16].toInt())
+        for (image in listOf(program.toLegacyByteArray(), program.toByteArray())) {
+            val code = VmProgram.fromByteArray(image)
+            assertEquals(1, code.verifyReferences().maxFrameStack)
+            assertEquals(0, vm.run(code))
+            assertEquals(0, vm.debug(code).finish())
+            assertEquals(code.words, assembler.assemble(VmDisassembler().disassemble(code)).words)
+        }
+        assertFailsWith<VmVerificationException> { assembler.assemble("PUSH 0\nLEN\nRET").verifyReferences() }
+        assertFailsWith<IllegalArgumentException> { assembler.assemble("NULL_REF 1") }
+    }
+
     // Hand-encoded file headers, CRC32 and bodies, independent of the current writer.
     private fun sample(hex: String) = HexFormat.of().parseHex(hex)
 

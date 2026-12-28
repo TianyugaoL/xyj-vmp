@@ -15,6 +15,7 @@ class VmBuilder {
         return this
     }
 
+    fun pushNull(): VmBuilder = emit(VmCode.NULL_REF)
     fun push(value: Int): VmBuilder = emit(VmCode.PUSH, value)
     fun increment(index: Int): VmBuilder = emit(VmCode.INC, index)
     fun decrement(index: Int): VmBuilder = emit(VmCode.DEC, index)
