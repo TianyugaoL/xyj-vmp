@@ -467,7 +467,7 @@ vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
 vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
-vmp check [-O0|-O1] <file|-> ...
+vmp check [-O0|-O1|--both] <file|-> ...
 vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->
 vmp opcodes [prefix|0xNN]
 vmp inspect [--storage] <file.vmp|app.xyjar>
@@ -491,6 +491,8 @@ vmp debug [options] <file> [integers...] [-- text arguments...]
 `inspect` 每次接受一个 `.vmp` 或 `.xyjar` 文件。读取可执行包时先显示入口、优化级别、函数数量和模块，再统计程序字节码，不计 ZIP 和符号表开销。读取裸程序时，`VmProgram.inspect` 校验文件头、CRC32、指令和操作数，无需分配展开后的指令数组。v1 每条指令固定占 8 字节，v2 和 v3 以实际编码长度为准。报告按字节数降序排列，同大小按操作码名称升序排列。失败时退出码为 1。
 
 `run` 默认读取标准输入作为程序数据；如果输入本身就是源码（`run -`），程序数据读为 EOF；`debug` 始终从文件加载，因为标准输入用于调试命令。
+
+`vmp check --both examples/input/main.xyj` 依次检查两个优化级别，只编译源码。可传多个路径或一次标准输入 `-`。`delta` 为 O1 指令数减去 O0 指令数，负值表示指令减少。
 
 `opcodes i2` 可以查看 Int 转换指令。`-O1` 将同一基本块中的 `x & 65535`、`(x << 24) >> 24`、`(x << 16) >> 16` 分别编译为 `I2C`、`I2B`、`I2S`。移位量按低五位比较。无符号右移和位数不匹配的表达式保留原操作。窄化转换支持常量折叠和连续相同转换去重，手写汇编保持原指令。
 

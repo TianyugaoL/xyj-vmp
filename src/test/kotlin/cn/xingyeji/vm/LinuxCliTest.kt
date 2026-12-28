@@ -15,6 +15,21 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class LinuxCliTest {
+    @Test fun checkBothReadsStdinOnceAndNeverRunsMain() {
+        val code = "fun main() { return 40 + 2 }"
+        fun count(level: String) = invoke("check", level, "-", stdin = code).single().substringAfter("=").toInt()
+        val plain = count("-O0")
+        val fast = count("-O1")
+        assertTrue(fast < plain)
+        assertEquals(listOf("OK - instructions O0=$plain O1=$fast delta=${fast - plain}"),
+            invoke("check", "--both", "-", stdin = code))
+        assertEquals(2, invoke("check", "--both", "examples/input/main.xyj", "-",
+            stdin = "fun main() = 1 / 0").size)
+        for (option in listOf("-O0", "-O1", "--both")) {
+            assertFailsWith<IllegalArgumentException> { invoke("check", "--both", option, "-") }
+        }
+    }
+
     @Test fun verifyAcceptsExplicitIntegerEntryCountWithoutRunning() {
         val program = "LOAD 10\nRET"
         assertFailsWith<IllegalArgumentException> { invoke("verify", "--args=10", "-", stdin = program) }

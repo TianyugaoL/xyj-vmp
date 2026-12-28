@@ -97,6 +97,7 @@ fun main() {
 
 ```powershell
 .\vmp.bat compile -O1 examples/main.xyj build/main.vmp
+.\vmp.bat check --both examples/input/main.xyj
 .\vmp.bat opcodes i2
 .\vmp.bat opcodes 0x35
 .\vmp.bat inspect --storage build/main.vmp
