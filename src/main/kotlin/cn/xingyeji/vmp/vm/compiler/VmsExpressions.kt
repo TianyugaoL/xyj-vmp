@@ -153,6 +153,11 @@ internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSou
             type = if (isEquality || op.text in listOf("<", ">", "<=", ">=")) "Bool" else "Int"
         }
     }
+    if (minLevel == 0 && current.text == "?:") {
+        val op = tokens[pos++]
+        requireHandle(op, type)
+        fallback(op, type, null)
+    }
     // Parse both arms at the lowest precedence so a ? b : c ? d : e associates right.
     if (minLevel == 0 && current.text == "?") {
         val question = tokens[pos++]
@@ -161,6 +166,31 @@ internal fun Compiler.expression(minLevel: Int = 0, hint: String? = null, forSou
     }
     nesting--
     return type
+}
+
+private fun Compiler.isHandle(type: String?) = type == "String" || type == "Array" ||
+    type?.startsWith("Array<") == true || type?.substringBefore('<') in records
+
+private fun Compiler.requireHandle(token: Token, type: String?) {
+    if (!isHandle(type)) token.fail("Expected String, Array or record before '${token.text}', got ${type ?: "unknown type"}")
+}
+
+// Each failed receiver test leaves one zero on the stack. A successful
+// scalar access can also produce zero, so only test the result for handles.
+private fun Compiler.fallback(op: Token, type: String?, missing: String?) {
+    val end = builder.forwardTarget(label())
+    if (isHandle(type)) {
+        emit(op, VmCode.DUP)
+        branch(op, VmCode.JNZ, end)
+    } else {
+        branch(op, VmCode.JMP, end)
+    }
+    if (missing != null) builder.label(missing)
+    emit(op, VmCode.DROP)
+    if (current.text in listOf("", ")", "]", "}", ",", ";")) op.fail("Expected fallback expression after '?:'")
+    val value = expression(hint = type)
+    checkType(op, type, value)
+    builder.label(end)
 }
 
 internal fun Compiler.conditionalValue(token: Token, separator: String, hint: String?): String? {
@@ -656,8 +686,17 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
             }
         }
     }
-    while (current.text == "[" || current.text == "." || current.text == "(") {
+    var missing: String? = null
+    while (current.text == "[" || current.text == "." || current.text == "(" ||
+        current.text == "?" && tokens.getOrNull(pos + 1)?.text == ".") {
         if (startsWhenArm()) break
+        if (current.text == "?") {
+            val safe = tokens[pos++]
+            requireHandle(safe.copy(text = "?."), type)
+            if (missing == null) missing = builder.forwardTarget(label())
+            emit(safe, VmCode.DUP)
+            branch(safe, VmCode.JZ, missing)
+        }
         if (match("(")) {
             type = invoke(token, type)
             continue
@@ -715,6 +754,10 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean): String? {
         val access = subscript(type)
         type = access.type
         emit(index, access.read, access.operand)
+    }
+    if (missing != null) {
+        if (current.text != "?:") current.fail("Safe access requires a fallback with '?:'")
+        fallback(tokens[pos++], type, missing)
     }
     return type
 }

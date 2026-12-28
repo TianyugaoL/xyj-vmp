@@ -32,6 +32,7 @@ private fun tokenEnd(line: String, start: Int): Int {
             i++
             if (i < line.length && line[i] == '<') i++
         }
+        first == '?' && second == ':' -> i++
         first == '-' && second == '>' -> i++
         first == '!' && line.startsWith("!in", start) &&
             line.getOrNull(start + 3)?.let { it.isNameStart() || it.isDigit() } != true -> i += 2

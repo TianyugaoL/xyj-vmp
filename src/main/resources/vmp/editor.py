@@ -16,8 +16,8 @@ IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 KEYWORDS = "public private import as fun const global struct class enum lambda let val var return if else when for in while do switch case default break continue true false Int String Bool Array Fn Long Float".split()
 
 
-OPERATORS = re.compile(r"!in\b|>>>=?|>>=?|<<=?|=>|->|[!<>=+*/%&|^-]=|&&|[|][|]|[+][+]|--|[=+*/%&|^?-]")
-SPACED = {"=", "=>", "->", "==", "!=", "!in", "<=", "&&", "||", "*", "/", "%", "&", "|", "^", "?",
+OPERATORS = re.compile(r"\?[.:]|!in\b|>>>=?|>>=?|<<=?|=>|->|[!<>=+*/%&|^-]=|&&|[|][|]|[+][+]|--|[=+*/%&|^?-]")
+SPACED = {"?:", "=", "=>", "->", "==", "!=", "!in", "<=", "&&", "||", "*", "/", "%", "&", "|", "^", "?",
           "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>="}
 
 

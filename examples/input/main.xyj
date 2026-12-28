@@ -1,0 +1,8 @@
+// An empty line has length zero. Only EOF selects the fallback.
+fun main(): Int {
+    val name = readln() ?: "guest"
+    val line = readln()
+    val size = line?.length ?: -1
+    println("name=$name length=$size")
+    return size
+}

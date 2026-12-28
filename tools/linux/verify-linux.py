@@ -128,6 +128,14 @@ def verify_editor(vm, work, run):
     run(vm, "fmt", "--check", source)
     require(run(vm, "run", source) == ["🌍;{}", "42"], "Formatted source failed")
 
+    guarded = work / "guarded.xyj"
+    guarded.write_text('fun main():Int{val line=readln()?:"";return line?.length?:-1}', encoding="utf-8")
+    run(vm, "fmt", "--write", guarded)
+    run(vm, "fmt", "--check", guarded)
+    formatted = guarded.read_text(encoding="utf-8")
+    require('readln() ?: ""' in formatted and "line?.length ?: -1" in formatted, formatted)
+    require(run(vm, "run", guarded) == ["0"], "Formatted fallback changed semantics")
+
     uri = source.as_uri()
     ref = {"uri": uri}
     doc = {"textDocument": ref}
@@ -284,6 +292,14 @@ def verify(root, work, d8):
     for level in ("-O0", "-O1"):
         results = run(vm, "test", level, "--check-heap", examples)
         require(results and results[-1] == "Tests: passed=10 failed=0 errors=0", results)
+        lines = examples / "input/main.xyj"
+        run(vm, "fmt", "--check", lines)
+        binary = work / f"input{level}.vmp"
+        run(vm, "compile", level, lines, binary)
+        for program, flags in ((lines, [level]), (binary, [])):
+            for data, expected in (("", "guest length=-1"), ("Amy\n\n", "Amy length=0"), ("Amy\n🌍\n", "Amy length=1")):
+                output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program, stdin=data)
+                require(output == [f"name={expected}"], output)
         named = examples / "named/main.xyj"
         receipt = work / f"receipt{level}.xyjar"
         run(vm, "compile", level, named, receipt)
