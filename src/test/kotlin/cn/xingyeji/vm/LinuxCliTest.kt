@@ -43,6 +43,27 @@ class LinuxCliTest {
         }
     }
 
+    @Test fun checkJsonLinesIncludeFailuresCountsAndEscapedPathsInOrder() {
+        val rows = mutableListOf<String>()
+        val diagnostics = mutableListOf<String>()
+        val input = listOf("fun main() = 1").iterator()
+        val cli = VmCli({ if (input.hasNext()) input.next() else null }, { rows += it }, { diagnostics += it })
+        val result = cli.executeForProcess(listOf("--diagnostics=jsonl", "check", "--both", "--jsonl",
+            "--max-instructions=10", "bad\"\n.xyj", "examples/windows/main.xyj", "-"))
+        assertEquals(1, result)
+        assertEquals(3, rows.size)
+        assertTrue(rows.none { '\n' in it })
+        assertContains(rows[0], """"path":"bad\"\n.xyj","ok":false""")
+        assertContains(rows[1], """"ok":false,"limit":10,"instructions":""")
+        assertContains(rows[1], """"delta":""")
+        assertContains(rows[1], """"error":""")
+        assertContains(rows[2], """"path":"-","ok":true""")
+        assertEquals(3, diagnostics.size)
+        assertTrue(diagnostics.all { it.startsWith("{") })
+        assertFailsWith<IllegalArgumentException> { invoke("check", "--jsonl", "--jsonl", "-") }
+        assertFailsWith<IllegalArgumentException> { invoke("check", "-", "--jsonl") }
+    }
+
     @Test fun verifyAcceptsExplicitIntegerEntryCountWithoutRunning() {
         val program = "LOAD 10\nRET"
         assertFailsWith<IllegalArgumentException> { invoke("verify", "--args=10", "-", stdin = program) }

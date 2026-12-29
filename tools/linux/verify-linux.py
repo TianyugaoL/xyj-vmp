@@ -289,6 +289,16 @@ def verify(root, work, d8):
     listing = run(vm, "disassemble", flow / "sample.vmasm")
     analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
     require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
+    windows = examples / "windows/main.xyj"
+    run(vm, "fmt", "--check", windows)
+    rows = run(vm, "check", "--jsonl", "--both", "--max-instructions=10", windows, "-",
+               stdin="fun main() = 1", status=1, diagnostic="1 of 2 checks failed")
+    large, small = map(json.loads, rows)
+    require(large["path"] == str(windows) and not large["ok"] and large["instructions"] == large["o1"]
+            and large["delta"] == large["o1"] - large["o0"] and large["limit"] == 10 and large["error"], large)
+    require(small["ok"] and small["path"] == "-" and small["instructions"] <= 10, small)
+    formatted = run(vm, "fmt", "-", stdin="fun main(): Int = [1,2,3][1 : ].size")
+    require(formatted == ["fun main(): Int = [1, 2, 3][1:].size"], formatted)
     guards = examples / "guards/main.xyj"
     run(vm, "fmt", "--check", guards)
     run(vm, "check", "--both", "--max-instructions=130", guards)
@@ -302,6 +312,18 @@ def verify(root, work, d8):
         for data, expected in (("Li\n山\n", "Li 山 (3)"), ("Li\n", "Missing name"), ("\n山\n", "Missing name")):
             output = run(vm, "run", level, "--quiet", "--verify-refs", "--verify-assigned", guards, stdin=data)
             require(output == [expected], output)
+        window_app = work / f"windows{level}.xyjar"
+        run(vm, "compile", level, windows, window_app)
+        info = json.loads(run(vm, "check", "--jsonl", window_app)[0])
+        require(info["ok"] and info["instructions"] > 0, info)
+        for program, flags in ((windows, [level]), (window_app, [])):
+            for data, expected in (
+                ("4, 8,3,9,10\n", ["samples=5 rises=3", "window 1 sum=15", "window 2 sum=20", "window 3 sum=22"]),
+                ("-2147483648,2147483647\n", ["samples=2 rises=1"]),
+                ("4,,3\n", ["Invalid column 2"]),
+            ):
+                output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program, stdin=data)
+                require(output == expected, output)
         archive = work / f"nullable{level}.xyjar"
         run(vm, "compile", level, nullable, archive)
         for program, flags in ((nullable, [level]), (archive, [])):

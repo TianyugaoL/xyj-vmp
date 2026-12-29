@@ -84,6 +84,15 @@ fun main() {
 
 `val` 绑定只读，`var` 可重新赋值。普通双引号字符串支持变量和表达式插值。没有返回语句的块函数默认返回 0。命令行会打印入口结果，使用 `run --quiet` 可只看程序输出。
 
+## 切片与滑动窗口
+
+[滑动窗口示例](examples/windows/README.md)读取一行整数，统计相邻上升次数与连续三项的和。可用 `items[1:4]` 提取一段数据，用 `items.windowed(3)` 生成完整窗口。更多用法见[集合函数](docs/xyj-types.md#集合函数)。
+
+```powershell
+"4,8,3,9,10" | .\vmp.bat run --quiet examples/windows/main.xyj
+.\vmp.bat check --jsonl --both --max-instructions=1000 examples/windows/main.xyj
+```
+
 ## 多文件项目
 
 [Ledger 账本](examples/ledger/README.md) 读取 CSV 交易，按月份和分类计算收支，并导出报表。入口使用 `import core.money` 引用金额模块。项目内的其他模块也可以直接使用相同路径。

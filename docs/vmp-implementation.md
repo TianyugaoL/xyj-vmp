@@ -472,7 +472,7 @@ vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>
 vmp compile [-O0|-O1] [--source-map] <source.xyj|-> <output.vmp|app.xyjar>
-vmp check [-O0|-O1|--both] [--max-instructions=N] <file|-> ...
+vmp check [--jsonl] [-O0|-O1|--both] [--max-instructions=N] <file|-> ...
 vmp verify [-O0|-O1] [--args N] [--locals] [--assigned] [--refs] <file|->
 vmp opcodes [prefix|0xNN]
 vmp inspect [--storage] <file.vmp|app.xyjar>
@@ -500,6 +500,16 @@ vmp debug [options] <file> [integers...] [-- text arguments...]
 `vmp check --both examples/input/main.xyj` 依次检查两个优化级别，只编译源码。可传多个路径或一次标准输入 `-`。`delta` 为 O1 指令数减去 O0 指令数，负值表示指令减少。
 
 在 CI 中可用 `vmp check --both --max-instructions=200 examples/nullable/main.xyj` 限制每个程序的静态指令数。等于上限通过，超过时报告文件、实际数量和上限，继续检查其他文件，最后返回失败。双档只限制 O1，单档限制所选档位。上限为非负整数，不适用于 JAR 和 DEX，也不限制运行步数。
+
+`vmp check --jsonl --both --max-instructions=1000 examples/windows/main.xyj examples/guards/main.xyj` 为每个输入按顺序向标准输出写一行 JSON。用 `vmp --diagnostics=jsonl check --jsonl ...` 可同时把标准错误转换为结构化诊断。选项放在文件之前。任一输入失败时仍检查剩余文件，最后返回非零退出码。
+
+| 字段 | 含义 |
+| --- | --- |
+| `path`、`ok` | 输入路径和布尔结果，标准输入的路径是 `-` |
+| `instructions`、`limit` | 成功取得的指令数和可选上限。双档使用 O1，超限也保留计数 |
+| `o0`、`o1`、`delta` | 双档时已取得的计数及差值 |
+| `artifact` | JAR、DEX 检查成功后的描述 |
+| `error` | 本条失败的原因，失败前未取得的字段省略 |
 
 `opcodes i2` 可以查看 Int 转换指令。`-O1` 将同一基本块中的 `x & 65535`、`(x << 24) >> 24`、`(x << 16) >> 16` 分别编译为 `I2C`、`I2B`、`I2S`。移位量按低五位比较。无符号右移和位数不匹配的表达式保留原操作。窄化转换支持常量折叠和连续相同转换去重，手写汇编保持原指令。
 
