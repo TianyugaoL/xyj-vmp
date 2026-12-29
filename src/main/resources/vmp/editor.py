@@ -313,6 +313,46 @@ def default_functions():
     return catalog.stdout.splitlines() if catalog.returncode == 0 else []
 
 
+@lru_cache(maxsize=1)
+def method_catalog():
+    result = subprocess.run(COMPILER + ["stdlib", "--methods", "--jsonl"], capture_output=True,
+                            encoding="utf-8", timeout=20)
+    return [json.loads(line) for line in result.stdout.splitlines()] if result.returncode == 0 else []
+
+
+def receiver_methods(prefix, entries):
+    # Use only simple expressions and visible declarations. Keep general completion
+    # available for calls or chains that require the compiler's type inference.
+    receiver = re.search(r'(?P<value>"(?:[^"\\]|\\.)*"|\b[A-Za-z_]\w*)\s*\??\.\s*\w*$', prefix)
+    if not receiver:
+        return None
+    value = receiver["value"]
+    if value.startswith('"'):
+        kind = "String"
+    else:
+        declaration = next((item["detail"] for item in entries if item["name"] == value), "")
+        typed = re.match(r"(?:val|var|let|const|global)\s+\w+\s*:\s*(String\b|Array\s*<[^=]+?>\??\s*(?==|$))", declaration)
+        if typed:
+            kind = re.sub(r"\s+", "", typed[1]).removesuffix("?")
+        elif re.fullmatch(r'(?:val|var|let|const)\s+\w+\s*=\s*"(?:[^"\\]|\\.)*"', declaration):
+            kind = "String"
+        else:
+            return None
+    result = {}
+    for method in method_catalog():
+        if kind.split("<")[0] != method["receiver"]:
+            continue
+        signature = method["signature"]
+        if signature.startswith(("Array<Int>.", "Array<String>.")) and not signature.startswith(kind + "."):
+            continue
+        result.setdefault(method["name"], []).append(signature)
+    if not result:
+        return None
+    result["length" if kind == "String" else "size"] = ["Int"]
+    result["indices"] = ["Index range"]
+    return {name: "\n".join(details) for name, details in result.items()}
+
+
 def answer(method, params, documents):
     if method == "initialize":
         return {"capabilities": {"textDocumentSync": 1, "hoverProvider": True, "definitionProvider": True,
@@ -359,6 +399,9 @@ def answer(method, params, documents):
                 members = [key.split(".")[1] for key in imports if key.startswith(module[1] + ".")]
                 if members:
                     return [{"label": key} for key in members]
+            methods = receiver_methods(prefix, entries)
+            if methods:
+                return [{"label": name, "detail": detail} for name, detail in methods.items()]
         names = KEYWORDS + ["it", "size", "length", "indices", "!in", "until", "downTo", "step", "isEmpty", "isNotEmpty"]
         names += [key.split(".")[0] for key in imports]
         names += [item["name"] for item in entries] + default_functions()
@@ -370,6 +413,10 @@ def answer(method, params, documents):
     if not match:
         return None
     word = match[0]
+    if method.endswith("/hover"):
+        methods = receiver_methods(text[:match.end()], entries)
+        if methods and word in methods:
+            return {"contents": {"kind": "plaintext", "value": methods[word]}}
     module = re.search(r"\b([A-Za-z_]\w*)\.\s*$", text[:match.start()])
     if module:
         word = module[1] + "." + word

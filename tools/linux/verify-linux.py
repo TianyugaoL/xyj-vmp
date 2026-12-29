@@ -154,6 +154,7 @@ def verify_editor(vm, work, run):
     def column(index):
         return len(second[:index].encode("utf-16-le")) // 2
 
+    methods = 'fun main() {\nval s: String = "🌍 hi"\nval a: Array<String> = s.words()\nreturn a.joinText(",").length\n}'
     messages = [
         ("initialize", {}),
         ("textDocument/didOpen", {"textDocument": {**ref, "text": "fun main() = false + 1;"}}),
@@ -171,6 +172,10 @@ def verify_editor(vm, work, run):
         ("textDocument/hover", call),
         ("textDocument/didChange", {**doc, "contentChanges": [{"text": scoped}]}),
         ("textDocument/definition", {**doc, "position": {"line": 1, "character": column(second.rindex("x"))}}),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": methods}]}),
+        ("textDocument/completion", {**doc, "position": {"line": 2, "character": methods.splitlines()[2].index("words")}}),
+        ("textDocument/hover", {**doc, "position": {"line": 2, "character": methods.splitlines()[2].index("words") + 2}}),
+        ("textDocument/completion", {**doc, "position": {"line": 3, "character": 9}}),
         ("shutdown", {}),
         ("exit", {}),
     ]
@@ -188,7 +193,7 @@ def verify_editor(vm, work, run):
         size = int(header.split(b":")[1])
         require(stream.readline() == b"\r\n", "Bad LSP header")
         replies.append(json.loads(stream.read(size)))
-    require(len(replies) == 17 and replies[1]["params"]["diagnostics"] and
+    require(len(replies) == 21 and replies[1]["params"]["diagnostics"] and
             not replies[2]["params"]["diagnostics"] and "main" in replies[3]["result"]["contents"]["value"]
             and replies[4]["result"]["uri"] == uri and {"label": "main"} in replies[5]["result"]
             and replies[6]["result"][0]["name"] == "main" and replies[7]["result"][0]["newText"].endswith("\n"),
@@ -201,6 +206,11 @@ def verify_editor(vm, work, run):
     require(not replies[14]["params"]["diagnostics"] and
             replies[15]["result"]["range"]["start"] == {"line": 1, "character": column(second.index("x"))},
             replies[14:])
+    text_methods = {item["label"] for item in replies[17]["result"]}
+    array_methods = {item["label"] for item in replies[19]["result"]}
+    require(not replies[16]["params"]["diagnostics"] and "splitText" in text_methods and "chunked" not in text_methods
+            and "String.words(): Array<String>" in replies[18]["result"]["contents"]["value"]
+            and "joinText" in array_methods and "sum" not in array_methods and "trim" not in array_methods, replies[16:])
     dep.write_text("public fun value() = 0;")
     diff = run(vm, "pkg", "diff", status=1, diagnostic="differ from xyj.lock")
     require(len(diff) == 1 and "actual=" in diff[0], diff)
@@ -289,6 +299,13 @@ def verify(root, work, d8):
     listing = run(vm, "disassemble", flow / "sample.vmasm")
     analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
     require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
+    logs = examples / "logs/main.xyj"
+    log_input = (logs.parent / "input.txt").read_text(encoding="utf-8")
+    log_output = ["WARN  | retry in 2s", "ERROR | 服务 unavailable 🌍 | status=503", "invalid line 5",
+                  "WARN  | recovered", "kept=3 errors=1 invalid=1"]
+    run(vm, "fmt", "--check", logs)
+    methods = [json.loads(row) for row in run(vm, "stdlib", "--methods", "String", "--find", "split", "--jsonl")]
+    require([item["name"] for item in methods] == ["split", "splitText"], methods)
     windows = examples / "windows/main.xyj"
     run(vm, "fmt", "--check", windows)
     rows = run(vm, "check", "--jsonl", "--both", "--max-instructions=10", windows, "-",
@@ -312,6 +329,11 @@ def verify(root, work, d8):
         for data, expected in (("Li\n山\n", "Li 山 (3)"), ("Li\n", "Missing name"), ("\n山\n", "Missing name")):
             output = run(vm, "run", level, "--quiet", "--verify-refs", "--verify-assigned", guards, stdin=data)
             require(output == [expected], output)
+        log_app = work / f"logs{level}.xyjar"
+        run(vm, "compile", level, logs, log_app)
+        for program, flags in ((logs, [level]), (log_app, [])):
+            output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program, stdin=log_input)
+            require(output == log_output, output)
         window_app = work / f"windows{level}.xyjar"
         run(vm, "compile", level, windows, window_app)
         info = json.loads(run(vm, "check", "--jsonl", window_app)[0])

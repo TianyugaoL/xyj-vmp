@@ -79,6 +79,32 @@ internal object VmsLibrary {
         }
     }
 
+    data class Method(val receiver: String, val name: String, val module: String, val signature: String)
+
+    // Bundled extension declarations have a single-line signature. Their first
+    // parameter is the receiver and the remaining parameters keep their source spelling.
+    val methods: List<Method> by lazy {
+        buildList {
+            for ((receiver, extensions) in listOf("String" to stringExtensions, "Array" to arrayExtensions)) {
+                for (name in listOf("count", "isEmpty", "isNotEmpty")) {
+                    val result = if (name == "count") "Int" else "Bool"
+                    add(Method(receiver, name, "builtin", "$receiver.$name(): $result"))
+                }
+                for ((name, function) in extensions) {
+                    val module = providers.getValue(function)
+                    val declaration = signatures(module).single {
+                        it.removePrefix("fun ").substringBefore('(').substringBefore('<') == function
+                    }
+                    val params = declaration.substringAfter('(').substringBeforeLast(')')
+                    val owner = if (function == "sum") "Array<Int>" else params.substringBefore(',').substringAfter(": ")
+                    val args = params.substringAfter(',', "").trimStart()
+                    val result = legacyResult(module, function) ?: declaration.substringAfterLast("): ")
+                    add(Method(receiver, name, module, "$owner.$name($args): $result"))
+                }
+            }
+        }.sortedWith(compareBy(Method::receiver, Method::name))
+    }
+
     // Only public functions are available without an import. Keep the CLI catalog and lookup in sync.
     val providers: Map<String, String> by lazy {
         buildMap {

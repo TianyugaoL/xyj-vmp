@@ -34,6 +34,7 @@ internal class VmCli(
         vmp lsp                             Language server over stdio (Python 3)
         vmp --version | -V               Show the build version
         vmp stdlib [MODULE]                List bundled modules or show their functions
+        vmp stdlib --methods [String|Array] [--find NAME] [--jsonl]   List callable methods
         vmp stdlib --defaults             List functions available without imports
         vmp stdlib --find NAME             Search function names across bundled modules
         vmp assemble <source.vmasm|-> <output.vmp>
@@ -148,6 +149,10 @@ internal class VmCli(
                 }
             }
             "stdlib" -> {
+                if (cleanedArgs.getOrNull(1) == "--methods") {
+                    listMethods(cleanedArgs.drop(2))
+                    return
+                }
                 if (cleanedArgs.getOrNull(1) == "--defaults") {
                     require(cleanedArgs.size == 2) { usage }
                     (VmsLibrary.providers.keys + VmsLibrary.defaultBuiltins).sorted().forEach(output)
@@ -352,6 +357,41 @@ internal class VmCli(
             output(printer.disassembleBytes(assembly.program.toByteArray(), labels, signatures))
         } else {
             output(printer.disassemble(assembly.program))
+        }
+    }
+
+    private fun listMethods(args: List<String>) {
+        var receiver: String? = null
+        var query: String? = null
+        var json = false
+        val options = args.iterator()
+        while (options.hasNext()) {
+            when (val option = options.next()) {
+                "--jsonl" -> {
+                    require(!json) { "Duplicate --jsonl" }
+                    json = true
+                }
+                "--find" -> {
+                    require(query == null && options.hasNext()) { "Expected one --find NAME" }
+                    query = options.next()
+                    require(query.isNotBlank() && !query.startsWith("--")) { "Expected --find NAME" }
+                }
+                else -> {
+                    require(receiver == null && (option.equals("String", true) || option.equals("Array", true))) {
+                        "Usage: vmp stdlib --methods [String|Array] [--find NAME] [--jsonl]"
+                    }
+                    receiver = option
+                }
+            }
+        }
+        val matches = VmsLibrary.methods.filter {
+            (receiver == null || it.receiver.equals(receiver, true)) && it.name.contains(query.orEmpty(), true)
+        }
+        require(matches.isNotEmpty()) { "No method matching '$query'" }
+        for (method in matches) {
+            if (json) {
+                output("""{"receiver":"${method.receiver}","name":"${method.name}","module":"${method.module}","signature":${VmDiagnostics.quote(method.signature)}}""")
+            } else output("${method.module} ${method.signature}")
         }
     }
 

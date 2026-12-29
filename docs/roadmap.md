@@ -2,6 +2,8 @@
 
 ## 当前进展
 
+XYJ 已支持字符串链式调用、子串成员判断和 20 个新增文本函数。用 [日志清洗](../examples/logs/README.md) 复查流式输入与错误行号。方法目录由 `vmp stdlib --methods` 和 LSP 共用，复杂表达式的完整类型补全仍待完善。
+
 新增 [数组和字符串切片](xyj-types.md#数组与字符串切片)、`SLICE` 指令和 17 个泛型集合函数。[滑动窗口统计](../examples/windows/README.md)演示筛选、相邻比较与窗口求和。两档只链接使用到的标准库代码，`check --jsonl` 支持多文件 CI 报告。
 
 XYJ 已支持[可空引用](xyj-types.md#可空引用)、[复合条件判空](../examples/guards/README.md)后的类型收窄和 `readlnOrNull()`。新增 `NULL_REF` 指令，`vmp check --both` 可比较两档优化的指令数，配合 `--max-instructions=N` 限制 O1 的静态指令数。[联系人示例](../examples/nullable/README.md)覆盖源码和可执行包的输入边界。

@@ -84,6 +84,10 @@ fun main() {
 
 `val` 绑定只读，`var` 可重新赋值。普通双引号字符串支持变量和表达式插值。没有返回语句的块函数默认返回 0。命令行会打印入口结果，使用 `run --quiet` 可只看程序输出。
 
+## 字符串和日志处理
+
+[日志清洗示例](examples/logs/README.md)用 `"|" in line` 检查分隔符，用 `line.substringAfter("|").words().joinText(" ")` 合并消息里的连续空白。支持子串匹配、分词、按行分割和整数解析。详见[字符串方法](docs/xyj-types.md#字符串方法)。
+
 ## 切片与滑动窗口
 
 [滑动窗口示例](examples/windows/README.md)读取一行整数，统计相邻上升次数与连续三项的和。可用 `items[1:4]` 提取一段数据，用 `items.windowed(3)` 生成完整窗口。更多用法见[集合函数](docs/xyj-types.md#集合函数)。
@@ -140,6 +144,8 @@ fun main() {
 | 任务 | 命令 |
 | --- | --- |
 | 查看免导入函数 | `vmp stdlib --defaults` |
+| 查询字符串方法 | `vmp stdlib --methods String --find split` |
+| 导出数组方法 | `vmp stdlib --methods Array --jsonl` |
 | 搜索标准库 | `vmp stdlib --find map` |
 | 检查格式 | `vmp fmt --check examples/main.xyj` |
 | 源码调试 | `vmp debug examples/main.xyj` |

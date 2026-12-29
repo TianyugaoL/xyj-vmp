@@ -241,3 +241,17 @@ fun main(): Int { val a = alloc(1000); return a[100:900].size }
 | `s.words()` | 按连续 ASCII 空白分词，忽略空字段 |
 | `s.lines()` | 识别 LF、CR 和 CRLF，保留末尾空行。空串得到一个空行 |
 | `parts.joinText(separator)` | 将 `Array<String>` 用字符串连接，空数组得到空串 |
+
+### 查询方法与编辑器提示
+
+在仓库根目录或已解压发行包中运行下列命令。接收者和搜索词都不区分大小写。搜索按方法名做子串匹配，没有匹配结果时命令返回非零退出码。
+
+```sh
+vmp stdlib --methods String --find split
+vmp stdlib --methods Array --find count
+vmp stdlib --methods --jsonl
+```
+
+目录包括标准库扩展和内置的 `count()`、`isEmpty()`、`isNotEmpty()`。每条 JSON 记录包含 `receiver`、`name`、`module` 和 `signature`。重载分开列出，例如数组可以调用无参 `count()` 或传入谓词。
+
+LSP 使用同一份目录为字符串字面量、简单字符串绑定以及显式标注 `String` 或 `Array<T>` 的局部变量提供方法补全和悬浮签名。数组元素类型会影响 `sum` 和 `joinText` 的提示。复杂表达式仍使用通用补全，最终类型以编译器检查为准。

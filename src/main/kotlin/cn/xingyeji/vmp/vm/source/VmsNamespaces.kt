@@ -12,6 +12,21 @@ internal class VmsNamespaces {
     private val defaults = mutableMapOf<String, String>()
     private val implicit = mutableSetOf<String>()
 
+    // A for binding also uses "in", but does not require substring search.
+    // Recognize the same one-name and indexed headers accepted by forLoop.
+    private fun isIteration(tokens: List<Token>, index: Int): Boolean {
+        fun word(i: Int) = tokens.getOrNull(i)?.text
+        var first = index - 1
+        if (word(first) == ")") {
+            if (word(first - 2) != "," || word(first - 4) != "(") return false
+            first -= 4
+        } else {
+            if (word(first - 1) == ",") first -= 2
+            if (word(first - 1) in listOf("val", "var", "const", "let")) first--
+        }
+        return word(first - 1) == "(" && word(first - 2) == "for"
+    }
+
     // Resolve explicit declarations first. A default import must never replace user code.
     fun defaultModules(units: Map<String?, List<Token>>): Set<String> {
         val declared = mutableSetOf<String>()
@@ -27,7 +42,7 @@ internal class VmsNamespaces {
                 val call = next == "(" || next == "{"
                 // Receiver types are resolved after module discovery. The emitter
                 // links contains only for a String needle and a String haystack.
-                if (name == "in" || name == "!in") extensions += "std:text"
+                if (name == "!in" || name == "in" && !isIteration(tokens, i)) extensions += "std:text"
                 if (tokens.getOrNull(i - 1)?.text == ".") {
                     val extension = VmsLibrary.arrayExtensions[name] ?: VmsLibrary.stringExtensions[name]
                     if (extension != null && call &&

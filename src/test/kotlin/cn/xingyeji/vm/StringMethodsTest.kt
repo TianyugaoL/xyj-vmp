@@ -3,6 +3,7 @@ package cn.xingyeji.vm
 import cn.xingyeji.vmp.vm.compiler.VmCompiler
 import cn.xingyeji.vmp.vm.model.VmProgram
 import cn.xingyeji.vmp.vm.runtime.*
+import cn.xingyeji.vmp.vm.source.sourceUnits
 import kotlin.test.*
 
 class StringMethodsTest {
@@ -15,6 +16,13 @@ class StringMethodsTest {
             packed.verifyReferences(0, true)
             assertEquals(expected, vm.run(original))
             assertEquals(expected, vm.debug(packed).resume().result)
+        }
+    }
+
+    @Test fun iterationDoesNotImportTheTextLibrary() {
+        for (binding in listOf("x", "val x", "const i, x", "(i, x)")) {
+            val units = sourceUnits("fun main() { for ($binding in [1,2]) { print(x) } }")
+            assertEquals(1, units.size, binding)
         }
     }
 

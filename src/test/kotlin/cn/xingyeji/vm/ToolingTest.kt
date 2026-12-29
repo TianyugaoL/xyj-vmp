@@ -6,6 +6,23 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class ToolingTest {
+    @Test fun methodCatalogMatchesCompilerNamesAndPreservesOverloads() {
+        val strings = runCli("stdlib", "--methods", "String")
+        assertContains(strings, "std:text String.splitText(delimiter: String): Array<String>")
+        assertContains(strings, "std:text String.padEnd(width: Int, fillChar: Int = 32): String")
+        assertTrue(strings.none { "Array<T>." in it || "_space" in it })
+        val overloads = runCli("stdlib", "--methods", "array", "--find", "count")
+        assertEquals(2, overloads.size)
+        assertContains(overloads, "builtin Array.count(): Int")
+        assertContains(overloads, "std:functional Array<T>.count(predicate: (T) -> Bool): Int")
+        val item = runCli("stdlib", "--methods", "--jsonl", "--find", "JOINtext").single()
+        assertContains(item, "Array<String>.joinText(separator: String): String")
+        for (invalid in listOf(listOf("Int"), listOf("Array", "String"), listOf("--jsonl", "--jsonl"),
+            listOf("--find"), listOf("--find", "notAMethod"))) {
+            assertFailsWith<IllegalArgumentException> { runCli("stdlib", "--methods", *invalid.toTypedArray()) }
+        }
+    }
+
     @Test fun editorUsesPublicDeclarationLocationsAndTheEntryDirectory() = inTempDir { dir ->
         val lib = dir.resolve("core").apply { mkdir() }.resolve("math.xyj")
         lib.writeText("private fun hidden() = 20\nfun value() = hidden() + 1")
