@@ -166,6 +166,7 @@ internal class VmStackVerifier(
                 STORE, GSTORE, DROP, FREE, ASSERT, PRINT, WRITELN, FPRINT, LPRINT -> effect(1, 0)
                 ASSERT_EQ, ASSERT_NE, ASSERT_ARRAY_EQ, SETFIELD, POP2 -> effect(2, 0)
                 ASET -> effect(3, 0)
+                SLICE -> effect(arg, 1)
                 ADDI, SUBI, MULI, ALLOC, LEN, GETFIELD, ARG, NOT, NEG, I2B, I2C, I2S, I2F, F2I, FNEG,
                 LNEG, LNOT, I2L, L2I, L2F, F2L, I2TEXT, B2TEXT, L2TEXT, F2TEXT -> effect(1, 1)
                 ADD, SUB, MUL, DIV, MOD, AND, OR, XOR, SHL, SHR, USHR, EQ, NE, LT, LE, GT, GE,

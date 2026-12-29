@@ -11,6 +11,7 @@ val RETURN = 9
 val SLOTS = 10
 val INVOKE_ARITY = 11
 val FIELD = 12
+val SLICE_ARITY = 13
 
 private fun register(table: Array, names: String, kind: Int) {
     val words: Array<String> = split(names, ' ')
@@ -37,6 +38,7 @@ fun create() {
     register(table, "FRAME CLEAR", SLOTS)
     register(table, "INVOKE", INVOKE_ARITY)
     register(table, "GETFIELD SETFIELD", FIELD)
+    register(table, "SLICE", SLICE_ARITY)
     return table
 }
 
@@ -47,5 +49,6 @@ fun validOperand(k: Int, value: Int) {
     if (k == SLOTS) { return value in 0..256 }
     if (k == INVOKE_ARITY) { return value in 0..255 }
     if (k == FIELD) { return value in 0..2147483647 }
+    if (k == SLICE_ARITY) { return value in 2..3 }
     return true
 }

@@ -462,6 +462,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
         val managed = instructions.indices.any { i ->
             live[i] && when (instructions[i].op) {
                 VmCode.LBOX, VmCode.I2L, VmCode.F2L, VmCode.ALLOC, VmCode.ARG, VmCode.READLN, VmCode.CONCAT,
+                VmCode.SLICE,
                 VmCode.I2TEXT, VmCode.B2TEXT, VmCode.L2TEXT, VmCode.F2TEXT -> true
                 else -> false
             }

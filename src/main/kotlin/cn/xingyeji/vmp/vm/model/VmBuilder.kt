@@ -27,6 +27,8 @@ class VmBuilder {
     fun frame(slots: Int) = emit(VmCode.FRAME, slots)
     fun manage() = emit(VmCode.MANAGE)
     fun clear(first: Int) = emit(VmCode.CLEAR, first)
+    fun slice() = emit(VmCode.SLICE, 3)
+    fun sliceFrom() = emit(VmCode.SLICE, 2)
     fun concat() = emit(VmCode.CONCAT)
     fun textEq() = emit(VmCode.TEXT_EQ)
     fun intToText() = emit(VmCode.I2TEXT)

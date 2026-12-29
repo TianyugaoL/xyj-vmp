@@ -335,6 +335,21 @@ internal class VmHeap(private val capacity: Int, firstHandle: Int = 1, private v
         used = 0
     }
 
+    fun slice(handle: Int, start: Int, end: Int): Int {
+        val source = array(handle)
+        require(start >= 0 && start <= end && end <= source.size) {
+            "Slice [$start, $end) outside length ${source.size}"
+        }
+        // Allocation may collect and rehash the table. Keep the source rooted on
+        // the operand stack and look up slots only after allocation.
+        val result = allocate(end - start)
+        source.copyInto(array(result), 0, start, end)
+        edges[findSlot(handle)]?.let { refs ->
+            if (!refs.isEmpty) edges[findSlot(result)] = refs.get(start, end)
+        }
+        return result
+    }
+
     fun concat(left: Int, right: Int): Int {
         val a = array(left)
         val b = array(right)

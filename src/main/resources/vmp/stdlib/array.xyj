@@ -1,9 +1,7 @@
 // Half-open ranges. Copies are shallow, including when elements are handles.
 fun slice(a, begin: Int, end: Int) {
     assert(begin >= 0 && begin <= end && end <= len(a));
-    let result = alloc(end - begin);
-    for (let i = begin; i < end; i++) { result[i - begin] = a[i]; }
-    return result;
+    return a[begin:end];
 }
 
 fun copy(a) {

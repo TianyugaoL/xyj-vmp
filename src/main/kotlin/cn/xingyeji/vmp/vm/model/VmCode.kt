@@ -112,6 +112,7 @@ internal object Op {
     const val SUBI = 0x6C
     const val MULI = 0x6D
     const val NULL_REF = 0x6E
+    const val SLICE = 0x6F
     const val RET = 0x00
 }
 
@@ -226,7 +227,8 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     ADDI(Op.ADDI, true),
     SUBI(Op.SUBI, true),
     MULI(Op.MULI, true),
-    NULL_REF(Op.NULL_REF, false);
+    NULL_REF(Op.NULL_REF, false),
+    SLICE(Op.SLICE, true);
 
     internal val isImmediateArithmetic get() = code in Op.ADDI..Op.MULI
     internal val hasSignedOperand get() = this == PUSH || isImmediateArithmetic
@@ -239,7 +241,7 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
     internal enum class Operand(val range: IntRange? = null) {
         NONE, SIGNED, TARGET,
         LOCAL(0..Int.MAX_VALUE), FIELD(0..Int.MAX_VALUE), SLOTS(0..LOCAL_LIMIT),
-        INVOKE_ARITY(0 until LOCAL_LIMIT), ENTER_ARITY(0..Int.MAX_VALUE), GLOBAL(0 until GLOBAL_COUNT)
+        SLICE_ARITY(2..3), INVOKE_ARITY(0 until LOCAL_LIMIT), ENTER_ARITY(0..Int.MAX_VALUE), GLOBAL(0 until GLOBAL_COUNT)
     }
 
     internal val operandKind: Operand
@@ -250,6 +252,7 @@ enum class VmCode(val code: Int, val hasOperand: Boolean) {
             readsLocal || this == STORE -> Operand.LOCAL
             this == GETFIELD || this == SETFIELD -> Operand.FIELD
             this == FRAME || this == CLEAR -> Operand.SLOTS
+            this == SLICE -> Operand.SLICE_ARITY
             this == INVOKE -> Operand.INVOKE_ARITY
             this == ENTER -> Operand.ENTER_ARITY
             this == GLOAD || this == GSTORE -> Operand.GLOBAL

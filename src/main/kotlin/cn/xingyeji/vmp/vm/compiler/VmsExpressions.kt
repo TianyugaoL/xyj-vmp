@@ -398,17 +398,33 @@ internal fun Compiler.isLengthProperty(owner: String?, member: String): Boolean 
 }
 
 // Dynamic subscripts leave the index on the stack. Optimized fields encode it in the instruction.
-internal data class Subscript(val type: String?, val field: Int? = null) {
-    val read get() = if (field == null) VmCode.AGET else VmCode.GETFIELD
+internal data class Subscript(
+    val type: String?, val field: Int? = null,
+    val sliceArity: Int = 0
+) {
+    val read get() = when {
+        sliceArity != 0 -> VmCode.SLICE
+        field != null -> VmCode.GETFIELD
+        else -> VmCode.AGET
+    }
     val write get() = if (field == null) VmCode.ASET else VmCode.SETFIELD
-    val operand get() = field ?: 0
+    val operand get() = field ?: sliceArity
 }
 
 internal fun Compiler.subscript(owner: String?, assignment: Boolean = false): Subscript {
     owner.requirePresent(current)
     if (match("[")) {
         if (owner?.substringBefore('<') in records) current.fail("Access struct members by name")
-        checkType(current, "Int", expression())
+        val start = current
+        if (start.text == ":") emit(start, VmCode.PUSH, 0) else checkType(start, "Int", expression())
+        if (match(":")) {
+            if (assignment) start.fail("Cannot assign to a slice")
+            elementType(start, owner)
+            val openEnd = current.text == "]"
+            if (!openEnd) checkType(current, "Int", expression())
+            expect("]")
+            return Subscript(owner, sliceArity = if (openEnd) 2 else 3)
+        }
         expect("]")
         return Subscript(elementType(current, owner))
     }

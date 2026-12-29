@@ -696,6 +696,15 @@ class VmSession internal constructor(
                 stack[sp - 1] = heap.fromText(text)
                 stackRefs?.set(sp - 1)
             }
+            Op.SLICE -> {
+                val depth = operand - 1
+                val handle = peek(depth)
+                val end = if (operand == 3) peek() else heap.array(handle).size
+                val result = heap.slice(handle, peek(depth - 1), end)
+                sp -= depth
+                stack[sp - 1] = result
+                stackRefs?.set(sp - 1)
+            }
             Op.CONCAT -> {
                 binary(heap::concat)
                 stackRefs?.set(sp - 1)

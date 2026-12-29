@@ -157,3 +157,35 @@ fmt 默认输出到标准输出，支持用 - 读取标准输入。--write 原�
 | `dequeNew(capacity)`、`dequeGet(q, index)` | 容量和下标为 Int，队列句柄按 Array 传递 |
 
 旧模块的动态值和 EOF 仍在运行时处理。Array 参数只约束外层数组，不能证明每个元素的类型，也不能区分队列与映射的内部布局。
+
+## 数组与字符串切片
+
+`items[start:end]` 复制从 start 到 end 之前的元素。省略起点从 0 开始，省略终点复制到末尾。起点和终点按书写顺序各求值一次，类型均为 Int。要求 `0 <= start <= end <= items.size`，越界或逆序会在运行时失败。
+
+```kotlin
+val values = [10, 20, 30, 40]
+val middle = values[1:3]
+val prefix = values[:2]
+val tail = values[2:]
+val copy = values[:]
+val icon: String = "a🌍b"[1:2]
+```
+
+结果保留原类型，字符串按 Unicode 码点计数。每次切片都会分配新的外层数组，即使区间为空。嵌套元素仍共享引用。切片不能直接作为赋值目标。可空引用需要先判空。新编译的切片和调用新版标准库 `slice` 的程序需要支持 `SLICE` 的虚拟机。旧字节码仍可运行。
+
+### 切片步数对照
+
+Linux JDK 17 下以 `vmp run --stats -O1` 分别执行以下两个独立程序。两者都返回 800，堆峰值均为 1802 个槽，逐元素循环使用 10427 个 VM 步骤，切片使用 10 个。原生复制仍需与区间长度成正比的时间，步数不能用作耗时加速比。宿主限制资源时还应设置堆上限。
+
+```kotlin
+fun old(a: Array<Int>, begin: Int, end: Int): Array<Int> {
+    val result = alloc(end - begin)
+    for (i in begin ..< end) { result[i - begin] = a[i] }
+    return result
+}
+fun main(): Int { val a = alloc(1000); return old(a, 100, 900).size }
+```
+
+```kotlin
+fun main(): Int { val a = alloc(1000); return a[100:900].size }
+```

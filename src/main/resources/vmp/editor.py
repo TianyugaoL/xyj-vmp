@@ -116,6 +116,23 @@ def format_text(source):
                 return token in ("=", ",", ")", ";", "{", "}", "\n") or token.startswith(">")
         return True
 
+    # A subscript may contain both a ternary and a slice separator.
+    slices = set()
+    brackets = []
+    for i, token in enumerate(tokens):
+        if token in ("[", "(", "{"):
+            brackets.append([token, 0])
+        elif token in ("]", ")", "}") and brackets:
+            brackets.pop()
+        elif brackets and brackets[-1][0] == "[":
+            if token == "?":
+                brackets[-1][1] += 1
+            elif token == ":":
+                if brackets[-1][1]:
+                    brackets[-1][1] -= 1
+                else:
+                    slices.add(i)
+
     inline = set()
     start = None
     for i, token in enumerate(tokens):
@@ -136,7 +153,7 @@ def format_text(source):
             line += (" " if line else "") + token
             pending = token == "{"
         elif token.isspace():
-            pending = True
+            pending = not (line.endswith(":") and i - 1 in slices)
         elif token == "{":
             line += (" " if line else "") + token
             flush()
@@ -161,6 +178,9 @@ def format_text(source):
                                  not re.search(r"(?:\breturn|[0-9][eE])$", line)):
             line += (" " if line else "") + token
             pending = True
+        elif i in slices:
+            line += ":"
+            pending = False
         elif token in (",", ":"):
             if token == ":" and "?" in line and pending:
                 line += " "

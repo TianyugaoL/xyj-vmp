@@ -123,7 +123,7 @@ internal data class VmReferenceState private constructor(
                     CALL, INVOKE -> callResult
                     NEG -> Value.of(true, stack.nonzero.testBit(0))
                     GLOAD, AGET, GETFIELD, READLN, NULL_REF -> Value.UNKNOWN
-                    ARG, ALLOC, CONCAT, I2TEXT, B2TEXT, L2TEXT, F2TEXT, I2L, F2L, LBOX,
+                    ARG, ALLOC, SLICE, CONCAT, I2TEXT, B2TEXT, L2TEXT, F2TEXT, I2L, F2L, LBOX,
                     LNEG, LNOT, LADD, LSUB, LMUL, LDIV, LREM, LAND, LOR, LXOR, LSHL, LSHR, LUSHR -> Value.NONZERO
                     else -> Value.SCALAR
                 }
@@ -141,6 +141,7 @@ internal data class VmReferenceState private constructor(
         when (op) {
             LEN, GETFIELD, FREE, WRITELN, LNEG, LNOT, L2I, L2F, L2TEXT, LPRINT -> requireReference(0)
             AGET, SETFIELD, LSHL, LSHR, LUSHR -> requireReference(1)
+            SLICE -> requireReference(arg - 1)
             ASET -> requireReference(2)
             INVOKE -> requireReference(arg)
             CONCAT, ASSERT_ARRAY_EQ, LCMP, LADD, LSUB, LMUL, LDIV, LREM, LAND, LOR, LXOR -> {
