@@ -1,0 +1,17 @@
+class Cart<T>(val customer: T, var cents: Int) {
+    fun add(price: Int, quantity: Int = 1): Cart<T> {
+        assert(price >= 0 && quantity > 0)
+        this.cents += price * quantity
+        return this
+    }
+
+    fun discount(percent: Int): Cart<T> {
+        assert(percent >= 0 && percent <= 100)
+        this.cents -= this.cents * percent / 100
+        return this
+    }
+
+    fun owner(): T = this.customer
+
+    fun checkout<R>(receipt: (T, Int) -> R): R = receipt(this.owner(), this.cents)
+}

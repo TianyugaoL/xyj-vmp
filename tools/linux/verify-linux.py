@@ -155,6 +155,7 @@ def verify_editor(vm, work, run):
         return len(second[:index].encode("utf-16-le")) // 2
 
     methods = 'fun main() {\nval s: String = "🌍 hi"\nval a: Array<String> = s.words()\nreturn a.joinText(",").length\n}'
+    counter = "class C(var n: Int) {\nfun twice() = this.add(2)\nfun add(x: Int) = this.n + x\n}\nfun main() {\nval c = C(40)\nreturn c.twice()\n}"
     pattern = "fun main(): Int {\nval (left, _, right) = [3,4,5]\nreturn left + right\n}"
     messages = [
         ("initialize", {}),
@@ -180,6 +181,10 @@ def verify_editor(vm, work, run):
         ("textDocument/didChange", {**doc, "contentChanges": [{"text": pattern}]}),
         ("textDocument/definition", {**doc, "position": {"line": 2, "character": 15}}),
         ("textDocument/documentSymbol", doc),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": counter}]}),
+        ("textDocument/completion", {**doc, "position": {"line": 6, "character": 9}}),
+        ("textDocument/definition", {**doc, "position": {"line": 1, "character": 20}}),
+        ("textDocument/hover", {**doc, "position": {"line": 6, "character": 11}}),
         ("shutdown", {}),
         ("exit", {}),
     ]
@@ -197,7 +202,7 @@ def verify_editor(vm, work, run):
         size = int(header.split(b":")[1])
         require(stream.readline() == b"\r\n", "Bad LSP header")
         replies.append(json.loads(stream.read(size)))
-    require(len(replies) == 24 and replies[1]["params"]["diagnostics"] and
+    require(len(replies) == len(messages) - 1 and replies[1]["params"]["diagnostics"] and
             not replies[2]["params"]["diagnostics"] and "main" in replies[3]["result"]["contents"]["value"]
             and replies[4]["result"]["uri"] == uri and {"label": "main"} in replies[5]["result"]
             and replies[6]["result"][0]["name"] == "main" and replies[7]["result"][0]["newText"].endswith("\n"),
@@ -220,6 +225,10 @@ def verify_editor(vm, work, run):
     require(not replies[20]["params"]["diagnostics"] and
             replies[21]["result"]["range"]["start"] == {"line": 1, "character": pattern.splitlines()[1].index("right")}
             and [item["name"] for item in replies[22]["result"]] == ["main", "left", "right"], replies[20:])
+    require(not replies[23]["params"]["diagnostics"] and
+            [item["label"] for item in replies[24]["result"]] == ["twice", "add"]
+            and replies[25]["result"]["range"]["start"] == {"line": 2, "character": 4}
+            and "fun twice()" in replies[26]["result"]["contents"]["value"], replies[23:])
     dep.write_text("public fun value() = 0;")
     diff = run(vm, "pkg", "diff", status=1, diagnostic="differ from xyj.lock")
     require(len(diff) == 1 and "actual=" in diff[0], diff)
@@ -386,6 +395,12 @@ def verify(root, work, d8):
             for data, expected in (("", "guest length=-1"), ("Amy\n\n", "Amy length=0"), ("Amy\n🌍\n", "Amy length=1")):
                 output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", program, stdin=data)
                 require(output == [f"name={expected}"], output)
+        cart = examples / "cart/main.xyj"
+        package = work / f"cart{level}.xyjar"
+        run(vm, "compile", level, cart, package)
+        for program, flags in ((cart, [level]), (package, [])):
+            output = run(vm, "run", *flags, "--quiet", "--check-heap", "--verify-refs", "--verify-assigned", program)
+            require(output == ["Ada", "3150"], output)
         named = examples / "named/main.xyj"
         receipt = work / f"receipt{level}.xyjar"
         run(vm, "compile", level, named, receipt)

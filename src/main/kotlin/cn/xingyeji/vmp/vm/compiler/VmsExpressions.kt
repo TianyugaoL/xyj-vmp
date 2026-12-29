@@ -515,7 +515,9 @@ internal fun Compiler.loadValue(token: Token): String? {
     return slot.type
 }
 
-internal fun Compiler.closure(token: Token, named: Compiler.Signature? = null, hint: String? = null): String {
+internal fun Compiler.closure(
+    token: Token, named: Compiler.Signature? = null, hint: String? = null, receiver: String? = null
+): String {
     val entry = label()
     val skip = label()
     branch(token, VmCode.JMP, skip)
@@ -526,13 +528,24 @@ internal fun Compiler.closure(token: Token, named: Compiler.Signature? = null, h
     var closureLocals = 0
     if (named != null) {
         if (named.typed) infer(token.text)
-        if (named.types.isNotEmpty() || token.text == "main") token.fail("Expected a concrete function")
-        for (param in named.parameters) types += param.type ?: token.fail("Function value needs typed parameters")
+        val bindings = TypeBindings(named.types)
+        if (receiver != null) {
+            bindings.bind(token, checkNotNull(named.parameters.first().type), receiver)
+            bindings.finish(token)
+        } else if (named.types.isNotEmpty() || token.text == "main") token.fail("Expected a concrete function")
+        val substitutions = bindings.types
+        for (param in named.parameters.drop(if (receiver == null) 0 else 1)) {
+            types += param.type?.specialize(substitutions) ?: token.fail("Function value needs typed parameters")
+        }
         if (types.size >= VmCode.LOCAL_LIMIT) token.fail("Too many closure arguments")
         emit(token, VmCode.ENTER, types.size + 1)
+        if (receiver != null) {
+            emit(token, VmCode.LOAD, 0)
+            emit(token, VmCode.GETFIELD, 1)
+        }
         for (i in types.indices) emit(token, VmCode.LOAD, i + 1)
         branch(token, VmCode.CALL, token.text)
-        types += named.result ?: token.fail("Function value needs a return type")
+        types += named.result?.specialize(substitutions) ?: token.fail("Function value needs a return type")
         closureLocals = types.size
     } else {
         val peak = peakLocals
@@ -589,13 +602,19 @@ internal fun Compiler.closure(token: Token, named: Compiler.Signature? = null, h
     val name = if (named == null) "@lambda$id" else "@ref${id}_${token.text}"
     builder.function(name, entryStart, VmFunction.Kind.CLOSURE, types.dropLast(1), types.last(), closureLocals)
     builder.label(skip)
-    emit(token, VmCode.PUSH, env.captures.size + 1)
+    emit(token, VmCode.PUSH, if (receiver == null) env.captures.size + 1 else 2)
     emit(token, VmCode.ALLOC)
     emit(token, VmCode.DUP)
     emit(token, VmCode.PUSH, 0)
     // An address constant must participate in reachability and relocation.
     branch(token, VmCode.PUSH, entry)
     emit(token, VmCode.ASET)
+    if (receiver != null) {
+        // [receiver, closure] -> [closure, closure, receiver]. Bind exactly once.
+        emit(token, VmCode.DUP_X1)
+        emit(token, VmCode.SWAP)
+        emit(token, VmCode.SETFIELD, 1)
+    }
     for ((i, capture) in env.captures.keys.withIndex()) {
         emit(token, VmCode.DUP)
         emit(token, VmCode.PUSH, i + 1)
@@ -803,6 +822,18 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean, onGuard: (NullG
             }
         }
     }
+    return postfix(token, type, forSource, onGuard)
+}
+
+internal fun Compiler.methodTarget(type: String?): String? {
+    if (type == null || symbols.methods.isEmpty() || current.text != ".") return null
+    return symbols.methods[type.substringBefore('<')]?.get(tokens[pos + 1].text)
+}
+
+internal fun Compiler.postfix(
+    token: Token, initial: String?, forSource: Boolean = false, onGuard: (NullGuard) -> Unit = {}
+): String? {
+    var type = initial
     var missing: String? = null
     while (current.text == "[" || current.text == "." || current.text == "(" ||
         current.text == "?" && tokens.getOrNull(pos + 1)?.text == "." ||
@@ -831,6 +862,16 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean, onGuard: (NullG
             continue
         }
         val index = current
+        val method = methodTarget(type)
+        if (method != null) {
+            val member = tokens[pos + 1]
+            pos += 2
+            val bare = trailingLambda()
+            val target = member.copy(text = method, method = member.text)
+            type = if (bare || match("(")) call(target, bareLambda = bare, receiver = type)
+            else closure(target, signature(target), receiver = type)
+            continue
+        }
         if (index.text == "." && type in numeric) {
             val member = tokens[pos + 1]
             val target = numericMethods[member.text]
@@ -986,8 +1027,10 @@ internal fun Compiler.call(token: Token, bareLambda: Boolean = false, receiver: 
         }
     }
     if (count !in signature.required..total) {
-        val expected = if (signature.required == total) "$total" else "${signature.required}..$total"
-        token.fail("${token.text} expects $expected arguments, got $count")
+        val hidden = if (token.method != null) 1 else 0
+        val expected = if (signature.required == total) "${total - hidden}" else "${signature.required - hidden}..${total - hidden}"
+        val unit = if (hidden == 1 && expected == "1") "argument" else "arguments"
+        token.fail("${token.method ?: token.text} expects $expected $unit, got ${count - hidden}")
     }
     if (signature.typed && (typed || signature.result == null && signature.parameters.all { it.type != null })) infer(token.text)
     if (order != null && order.indices.any { order[it] != it }) {

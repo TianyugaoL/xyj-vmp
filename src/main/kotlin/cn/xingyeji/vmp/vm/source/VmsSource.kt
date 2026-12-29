@@ -258,7 +258,7 @@ private fun resolveUnits(
             }
             dependencies += Dependency(target, spec, alias, defaultAlias)
         }
-        units[filename] = if (i == 0) tokens else tokens.subList(i, tokens.size)
+        units[filename] = lowerMethods(if (i == 0) tokens else tokens.subList(i, tokens.size))
         for ((token, spec, alias, lastPart) in dependencies) {
             if (spec.startsWith("std:")) {
                 if (spec !in VmsLibrary.modules) token.fail("Unknown library '$spec'")

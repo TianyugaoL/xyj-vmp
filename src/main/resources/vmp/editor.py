@@ -13,7 +13,7 @@ from urllib.request import url2pathname
 
 COMPILER = sys.argv[1:5]
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
-KEYWORDS = "public private import as fun const global struct class enum lambda let val var return if else when for in while do switch case default break continue true false null Int String Bool Array Fn Long Float".split()
+KEYWORDS = "public private import as fun const global struct class this enum lambda let val var return if else when for in while do switch case default break continue true false null Int String Bool Array Fn Long Float".split()
 
 
 OPERATORS = re.compile(r"\?[.:]|!in\b|>>>=?|>>=?|<<=?|=>|->|[!<>=+*/%&|^-]=|&&|[|][|]|[+][+]|--|[=+*/%&|^?-]")
@@ -320,6 +320,47 @@ def method_catalog():
     return [json.loads(line) for line in result.stdout.splitlines()] if result.returncode == 0 else []
 
 
+def class_methods(prefix, entries, declarations, lines, position):
+    receiver = re.search(r"\b([A-Za-z_]\w*)\s*\??\.\s*\w*$", prefix)
+    if not receiver:
+        return {}
+    value = receiver[1]
+    owner = None
+    if value != "this":
+        detail = next((item["detail"] for item in entries if item["name"] == value), "")
+        binding = re.match(r"(?:val|var|let|const)\s+\w+\s*(?::\s*(\w+)|=\s*(\w+)\s*\()", detail)
+        if not binding:
+            return {}
+        owner = binding[1] or binding[2]
+
+    # Compiler events exclude comments and string literals. Scan the entire
+    # class so this. also sees methods declared below the cursor.
+    methods = {}
+    active = pending = None
+    depth = 0
+    for kind, start_row, start_col, row, col, name in declarations:
+        before = (row, col) <= (position["line"], position["character"])
+        if kind == "{":
+            if depth == 0:
+                active, pending = pending, None
+                if before and value == "this":
+                    owner = active
+            depth += 1
+        elif kind == "}":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                active = None
+                if before and value == "this":
+                    owner = None
+        elif depth == 0 and kind in ("class", "fun", "struct", "enum"):
+            pending = name if kind == "class" else None
+        elif depth == 1 and active and kind == "fun":
+            text = lines[start_row].encode("utf-16-le")[2 * start_col:].decode("utf-16-le")
+            detail = re.split(r"[;{]", text, 1)[0].strip()
+            methods.setdefault(active, {})[name] = (detail, span(row, col, utf16(name)))
+    return methods.get(owner, {})
+
+
 def receiver_methods(prefix, entries):
     # Use only simple expressions and visible declarations. Keep general completion
     # available for calls or chains that require the compiler's type inference.
@@ -405,6 +446,9 @@ def answer(method, params, documents):
                 members = [key.split(".")[1] for key in imports if key.startswith(module[1] + ".")]
                 if members:
                     return [{"label": key} for key in members]
+            members = class_methods(prefix, entries, declarations, lines, pos)
+            if members:
+                return [{"label": key, "detail": item[0]} for key, item in members.items()]
             methods = receiver_methods(prefix, entries)
             if methods:
                 return [{"label": name, "detail": detail} for name, detail in methods.items()]
@@ -419,6 +463,12 @@ def answer(method, params, documents):
     if not match:
         return None
     word = match[0]
+    members = class_methods(text[:match.end()], entries, declarations, lines, pos)
+    if word in members:
+        detail, bounds = members[word]
+        if method.endswith("/hover"):
+            return {"contents": {"kind": "plaintext", "value": detail}}
+        return {"uri": uri, "range": bounds}
     if method.endswith("/hover"):
         methods = receiver_methods(text[:match.end()], entries)
         if methods and word in methods:

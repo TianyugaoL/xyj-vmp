@@ -173,7 +173,7 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
                     emit(function, VmCode.ASSERT_EQ)
                 } else emit(function, comparisons.getValue(function.text))
             } else {
-                call(function)
+                postfix(function, call(function))
                 emit(function, VmCode.DROP)
             }
         }
@@ -274,6 +274,12 @@ internal fun Compiler.assignment() {
     if (indexed) {
         emit(token, variable.load, variable.index)
         while (true) {
+            if (methodTarget(target) != null) {
+                if (tokens.getOrNull(pos + 2)?.text !in listOf("(", "{")) current.fail("Expected method call")
+                postfix(token, target)
+                emit(token, VmCode.DROP)
+                return
+            }
             access = subscript(target, assignment = true)
             target = access.type
             if (current.text != "[" && current.text != ".") break

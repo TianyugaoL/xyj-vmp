@@ -1,0 +1,10 @@
+import model as shop
+
+fun main(): Int {
+    val cart = shop.Cart("Ada", 0)
+    cart.add(quantity = 2, price = 1500).add(500)
+    println(cart.owner())
+    val total = cart.discount(10).checkout { name, cents -> cents }
+    println(total)
+    return total
+}

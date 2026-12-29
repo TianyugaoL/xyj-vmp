@@ -74,6 +74,7 @@ internal class Compiler(
         val recordParams = mutableMapOf<String, List<String>>()
         val records = mutableMapOf<String, List<Field>>()
         val signatures = mutableMapOf<String, Signature>()
+        val methods = mutableMapOf<String, MutableMap<String, String>>()
         val extensions = mutableMapOf<String, String>()
         val constants = VmsConstants()
         val globals = mutableMapOf<String, Int>()
@@ -524,6 +525,13 @@ internal class Compiler(
         val result = annotation()
         if (fn.text == "main" && result != null && result != "Int" && result != "Bool") {
             fn.fail("main must return an integer or boolean")
+        }
+        fn.method?.let { member ->
+            val owner = parameters.first().type!!.substringBefore('<')
+            if (records.getValue(owner).any { it.name == member }) {
+                fn.fail("Method '$member' conflicts with a field on $owner")
+            }
+            symbols.methods.getOrPut(owner) { mutableMapOf() }[member] = fn.text
         }
         signatures[fn.text] = Signature(parameters, pos, result, generics, typed,
             VmsLibrary.legacyResult(fn.file, fn.text))

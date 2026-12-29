@@ -10,7 +10,7 @@ XYJ VMP is a compact language toolchain for writing typed, multi-file programs, 
 
 ## Highlights
 
-- Kotlin-like XYJ syntax with functions, generics, enums, classes, `val` and `var` fields, closures, arrays, and string interpolation
+- Kotlin-like XYJ syntax with functions, generics, enums, classes with instance methods and bound callbacks, `val` and `var` fields, closures, arrays, and string interpolation
 - Optimizing compiler enabled by default with `-O1`, while `-O0` remains available for compatibility and source-level debugging
 - 110 VM instructions covering integer, long, float, text, arrays, fields, calls, frames, and managed references
 - Multi-file imports with static linking and reproducible `.xyjar` packages containing code, function metadata, and source locations
@@ -84,7 +84,9 @@ fun main() {
 
 `val` 绑定只读，`var` 可重新赋值。普通双引号字符串支持变量和表达式插值。没有返回语句的块函数默认返回 0。命令行会打印入口结果，使用 `run --quiet` 可只看程序输出。
 
-## 解构与排行榜
+## 实例方法、解构与排行榜
+
+[泛型购物车](examples/cart/README.md)把状态和行为放在同一个类中。用 `cart.add(500).discount(10)` 连续调用方法，或用 `val owner = cart.owner` 把绑定当前实例的方法传给其他函数。
 
 [同分保序排行榜](examples/ranking/README.md)展示如何用 `sortedByDescending` 稳定排序，用 `val (low, high) = players.minMaxOf { it.score }` 提取最低分和最高分。支持按记录类型查询可用的数组方法。
 

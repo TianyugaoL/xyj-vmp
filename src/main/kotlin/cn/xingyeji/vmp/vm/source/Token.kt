@@ -2,7 +2,7 @@ package cn.xingyeji.vmp.vm.source
 
 internal data class Token(
     val text: String, val line: Int, val column: Int,
-    val file: String? = null, val literal: String? = null
+    val file: String? = null, val literal: String? = null, val method: String? = null
 ) {
     fun fail(message: String): Nothing {
         val prefix = file?.let { "$it: " }.orEmpty()
