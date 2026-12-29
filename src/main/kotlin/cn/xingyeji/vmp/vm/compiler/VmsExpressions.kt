@@ -870,8 +870,9 @@ internal fun Compiler.primary(hint: String?, forSource: Boolean, onGuard: (NullG
                 }
                 continue
             }
-            val target = VmsLibrary.arrayExtensions[member.text]?.let(symbols.extensions::get)
-            if (target != null && type.startsWith("Array<")) {
+            val methods = if (type == "String") VmsLibrary.stringExtensions else VmsLibrary.arrayExtensions
+            val target = methods[member.text]?.let(symbols.extensions::get)
+            if (target != null && type != "Array") {
                 pos += 2
                 val bare = trailingLambda()
                 if (!bare) expect("(")

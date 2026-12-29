@@ -670,6 +670,13 @@ internal fun Compiler.membership(op: Token, subject: String?, whenLabel: Boolean
             emit(op, VmCode.GE)
             emit(op, VmCode.AND)
         }
+        subject == "String" && owner == "String" -> {
+            // [needle, needle, text] -> [text, needle]. Keep left-to-right evaluation.
+            emit(op, VmCode.SWAP)
+            emit(op, VmCode.DROP)
+            emit(op, VmCode.SWAP)
+            branch(op, VmCode.CALL, symbols.extensions.getValue("contains"))
+        }
         owner == "String" || owner == "Array" || owner?.startsWith("Array<") == true -> {
             val element = elementType(op, owner)
             checkType(op, element, subject)

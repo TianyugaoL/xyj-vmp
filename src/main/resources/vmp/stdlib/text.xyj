@@ -24,11 +24,23 @@ fun find(text: String, part: String): Int {
 
 fun findFrom(text: String, part: String, start: Int): Int {
     assert(start >= 0 && start <= len(text));
-    let last = len(text) - len(part);
+    const size = len(part);
+    if (size == 0) { return start; }
+    const last = len(text) - size;
+    if (start > last) { return -1; }
+    const first = part[0];
+    if (size == 1) {
+        for (const i in start .. last) { if (text[i] == first) { return i; } }
+        return -1;
+    }
+    // Compare the endpoints before scanning the interior. No temporary slices.
+    const offset = size - 1;
+    const finalChar = part[offset];
     for (let i = start; i <= last; i++) {
-        let j = 0;
-        while (j < len(part) && text[i + j] == part[j]) { j++; }
-        if (j == len(part)) { return i; }
+        if (text[i] != first || text[i + offset] != finalChar) { continue; }
+        let j = 1;
+        while (j < offset && text[i + j] == part[j]) { j++; }
+        if (j == offset) { return i; }
     }
     return -1;
 }

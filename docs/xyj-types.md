@@ -210,3 +210,13 @@ fun main(): Int { val a = alloc(1000); return a[100:900].size }
 | `windowed(size, step = 1)` | 只保留完整窗口。窗口大小、步长和分组大小必须为正数 |
 
 窗口会一次性分配各组副本。处理大数组时应考虑窗口数量与大小的乘积。筛选和分组使用原生切片，需要支持 `SLICE` 的运行时。
+
+## 字符串方法
+
+`"20, 22".split(',').map { it.trim().parseInt() }.sum()` 返回 42。`split` 接收一个码点，返回 `Array<String>`。字符串方法自动引用 `std:text` 的函数，普通同名函数不影响方法解析。可空输入可用 `readlnOrNull()?.trim()?.lowerAscii() ?: ""`。
+
+`part in text`、`text.contains(part)` 和 `contains(text, part)` 都支持子串搜索。下标以 Unicode 码点为单位，从 0 开始，不做规范化。空模式在 `findFrom` 的合法起点立即匹配。非空模式先比较首尾，再检查内部，不需要分配临时切片。
+
+### 搜索步数对照
+
+在 Linux JDK 17 下对改动前后的 `fun main(): Int = find(arg(0), arg(1))` 使用相同的 `run -O1 --stats`。第一个参数为 1024 个 a 加一个 b，第二个参数为 63 个 a 加一个 b。返回下标均为 961，堆峰值均为 1091 个槽，解释器步数由 1056314 降至 19331。此例多数候选的末字符不同，首尾均相同时仍可能需要逐个比较内部字符。步数不代表实际耗时。

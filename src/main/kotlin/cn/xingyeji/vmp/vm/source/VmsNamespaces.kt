@@ -25,8 +25,11 @@ internal class VmsNamespaces {
                 val name = tokens[i].text
                 val next = tokens[i + 1].text
                 val call = next == "(" || next == "{"
+                // Receiver types are resolved after module discovery. The emitter
+                // links contains only for a String needle and a String haystack.
+                if (name == "in" || name == "!in") extensions += "std:text"
                 if (tokens.getOrNull(i - 1)?.text == ".") {
-                    val extension = VmsLibrary.arrayExtensions[name]
+                    val extension = VmsLibrary.arrayExtensions[name] ?: VmsLibrary.stringExtensions[name]
                     if (extension != null && call &&
                         !VmsLibrary.isLengthCall(tokens, i)) {
                         extensions += VmsLibrary.providers.getValue(extension)

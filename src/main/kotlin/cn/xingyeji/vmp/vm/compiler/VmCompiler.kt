@@ -529,7 +529,7 @@ internal class Compiler(
             VmsLibrary.legacyResult(fn.file, fn.text))
         if (fn.file in VmsLibrary.modules) {
             val member = fn.text.substringAfterLast('.').removePrefix("builtin@")
-            if (member in VmsLibrary.arrayExtensions.values && VmsLibrary.providers[member] == fn.file) {
+            if (member in VmsLibrary.extensionTargets && VmsLibrary.providers[member] == fn.file) {
                 symbols.extensions[member] = fn.text
             }
         }

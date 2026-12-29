@@ -17,6 +17,13 @@ internal object VmsLibrary {
         "reduce", "zipWith", "chunked", "windowed"
     ).associateWith { it }
 
+    val stringExtensions = listOf(
+        "startsWith", "endsWith", "find", "findFrom", "contains", "countMatches", "replaceAll",
+        "repeatText", "compareText", "trim", "lowerAscii", "upperAscii", "isInt", "parseInt", "split"
+    ).associateWith { it }
+
+    val extensionTargets = (arrayExtensions.values + stringExtensions.values).toSet()
+
     // Used by both import discovery and code generation. count() { ... } has a predicate.
     fun isLengthCall(tokens: List<Token>, member: Int): Boolean {
         val name = tokens[member].text
@@ -62,6 +69,7 @@ internal object VmsLibrary {
         val name = qualifiedName.substringAfterLast('.').removePrefix("builtin@")
         if (providers[name] != module) return null
         return when (name) {
+            "split" -> "Array<String>"
             "join", "repeatText", "replaceAll", "toText", "csvQuote", "csvFormat" -> "String"
             else -> null
         }
