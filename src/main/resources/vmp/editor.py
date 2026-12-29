@@ -191,7 +191,7 @@ def format_text(source):
                 flush()
             if token == "(":
                 parens += 1
-                if re.search(r"\b(if|for|while|switch|when)$", line):
+                if re.search(r"\b(if|for|while|switch|when)$", line) or line in ("val", "var", "let", "const"):
                     pending = True
             elif token == ")":
                 parens -= 1

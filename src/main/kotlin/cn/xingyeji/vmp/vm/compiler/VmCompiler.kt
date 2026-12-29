@@ -165,7 +165,7 @@ internal class Compiler(
 
     // Keep const, val and var usable as identifiers outside declaration positions.
     internal fun localDeclarationKeyword(word: String) = current.text == word &&
-        tokens[pos + 1].text.firstOrNull()?.isNameStart() == true && match(word)
+        (tokens[pos + 1].text.firstOrNull()?.isNameStart() == true || tokens.startsDestructuring(pos)) && match(word)
 
     internal fun name(): Token {
         val token = current

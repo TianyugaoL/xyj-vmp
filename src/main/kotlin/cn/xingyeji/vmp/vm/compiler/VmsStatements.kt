@@ -184,10 +184,62 @@ internal fun Compiler.statement(scopeStart: Int): Boolean {
 }
 
 internal fun Compiler.declaration(scopeStart: Int, readOnly: Boolean = false, release: Token? = null) {
+    if (release == null && current.text == "(") {
+        destructure(scopeStart, readOnly)
+        return
+    }
     val inferArrays = typed || tokens[pos - 1].text in listOf("val", "var")
     do {
         declareInitializedLocal(scopeStart, readOnly, release, inferArrays)
     } while (match(","))
+}
+
+private fun Compiler.destructure(scopeStart: Int, readOnly: Boolean) {
+    val pattern = current
+    expect("(")
+    val names = mutableListOf<Token>()
+    do { names += name() } while (match(",") && current.text != ")")
+    expect(")")
+    val last = names.indexOfLast { it.text != "_" }
+    if (last < 0) pattern.fail("Destructuring requires at least one named binding")
+    val hint = annotation()
+    expect("=")
+    // Evaluate before declaring any names so shadowing never changes the initializer.
+    val actual = expression(hint = hint)
+    checkType(pattern, hint, actual)
+    val owner = hint ?: actual ?: pattern.fail("Specify the type of the destructured value")
+    owner.requirePresent(pattern)
+    val base = owner.substringBefore('<')
+    val fields = records[base]
+    val element = when {
+        fields != null -> {
+            if (names.size > fields.size) pattern.fail("$owner has only ${fields.size} fields")
+            null
+        }
+        owner == "String" || owner.startsWith("Array<") -> elementType(pattern, owner)
+        else -> pattern.fail("Cannot destructure $owner. Expected a record, typed array or String")
+    }
+    val bindings = recordParams[base].orEmpty().zip(owner.arguments()).toMap()
+    if (fields == null) {
+        // Check the whole prefix, including skipped components, before any stores.
+        emit(pattern, VmCode.DUP)
+        emit(pattern, VmCode.LEN)
+        emit(pattern, VmCode.PUSH, names.size)
+        emit(pattern, VmCode.GE)
+        emit(pattern, VmCode.ASSERT)
+    }
+    for ((index, item) in names.withIndex()) {
+        if (item.text == "_") continue
+        val type = fields?.get(index)?.type?.specialize(bindings) ?: element
+        if (index != last) emit(item, VmCode.DUP)
+        if (optimize) {
+            emit(item, VmCode.GETFIELD, index)
+        } else {
+            emit(item, VmCode.PUSH, index)
+            emit(item, VmCode.AGET)
+        }
+        emit(item, VmCode.STORE, declare(item, scopeStart, readOnly, type = type))
+    }
 }
 
 internal fun Compiler.declareInitializedLocal(scopeStart: Int, readOnly: Boolean, release: Token?, inferArrays: Boolean) {

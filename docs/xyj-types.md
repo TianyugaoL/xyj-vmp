@@ -255,3 +255,24 @@ vmp stdlib --methods --jsonl
 目录包括标准库扩展和内置的 `count()`、`isEmpty()`、`isNotEmpty()`。每条 JSON 记录包含 `receiver`、`name`、`module` 和 `signature`。重载分开列出，例如数组可以调用无参 `count()` 或传入谓词。
 
 LSP 使用同一份目录为字符串字面量、简单字符串绑定以及显式标注 `String` 或 `Array<T>` 的局部变量提供方法补全和悬浮签名。数组元素类型会影响 `sum` 和 `joinText` 的提示。复杂表达式仍使用通用补全，最终类型以编译器检查为准。
+
+## 局部解构声明
+
+在函数体中，`val` 和 `const` 创建只读绑定，`var` 和 `let` 创建可重新赋值的绑定。右侧表达式只计算一次，之后才引入新名字。下例返回 21。
+
+```kotlin
+class Entry<T>(val name: String, val value: T, val rank: Int)
+fun main(): Int {
+    val (title, values, _) = Entry("XYJ", [5, 8, 13], 2)
+    var (a, _, b) = values
+    a += b
+    val (_, c) = "x🌍"
+    assertEq(c, '🌍')
+    return title.length + a
+}
+```
+
+- 记录按声明顺序读取字段，泛型字段会代入实际类型。过多位置在编译时报错。可以只读取前几项。
+- 数组按下标读取，字符串按 Unicode 码点读取并产生 Int。长度不足在声明处触发断言，检查发生在写入绑定之前。多余元素忽略。
+- `_` 跳过一个位置，不会创建变量。至少一个位置需要有名字。可以给整个模式标注类型，例如 `val (a, b): Array<String?> = [null, "x"]`。
+- 可空容器需要先判空。当前支持单层局部声明，未支持嵌套模式、剩余元素绑定或解构赋值。对象按引用读取，重新绑定局部变量不会改写原容器。
