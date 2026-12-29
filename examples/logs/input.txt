@@ -1,0 +1,7 @@
+# startup
+info | connected
+ warn  |   retry   in  2s
+error | 服务   unavailable 🌍 | status=503
+bad data
+
+WARN | recovered

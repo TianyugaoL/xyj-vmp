@@ -12,14 +12,17 @@ internal object VmsLibrary {
         "fold" to "fold", "any" to "any", "all" to "all",
         "sum" to "sum", "sumOf" to "sumOf", "count" to "countWhere"
     ) + listOf(
-        "take", "drop", "takeLast", "dropLast", "reversed", "indexOfFirst", "indexOfLast",
+        "joinText", "take", "drop", "takeLast", "dropLast", "reversed", "indexOfFirst", "indexOfLast",
         "none", "takeWhile", "dropWhile", "filterIndexed", "filterNot", "foldIndexed",
         "reduce", "zipWith", "chunked", "windowed"
     ).associateWith { it }
 
     val stringExtensions = listOf(
         "startsWith", "endsWith", "find", "findFrom", "contains", "countMatches", "replaceAll",
-        "repeatText", "compareText", "trim", "lowerAscii", "upperAscii", "isInt", "parseInt", "split"
+        "repeatText", "compareText", "trim", "lowerAscii", "upperAscii", "isInt", "parseInt", "split",
+        "isBlank", "isNotBlank", "trimStart", "trimEnd", "removePrefix", "removeSuffix", "findLast",
+        "substringBefore", "substringAfter", "substringBeforeLast", "substringAfterLast", "replaceFirst",
+        "parseIntOr", "reversedText", "padStart", "padEnd", "splitText", "words", "lines"
     ).associateWith { it }
 
     val extensionTargets = (arrayExtensions.values + stringExtensions.values).toSet()
@@ -69,7 +72,8 @@ internal object VmsLibrary {
         val name = qualifiedName.substringAfterLast('.').removePrefix("builtin@")
         if (providers[name] != module) return null
         return when (name) {
-            "split" -> "Array<String>"
+            "split", "splitText", "words", "lines" -> "Array<String>"
+            "joinText", "padStart", "padEnd" -> "String"
             "join", "repeatText", "replaceAll", "toText", "csvQuote", "csvFormat" -> "String"
             else -> null
         }

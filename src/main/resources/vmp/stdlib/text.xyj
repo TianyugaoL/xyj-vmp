@@ -211,3 +211,193 @@ fun freeParts(parts: Array) {
     free(parts);
     return;
 }
+
+// ASCII whitespace follows trim: space and U+0009 through U+000D.
+private fun _space(c: Int): Bool {
+    return c == 32 || (c >= 9 && c <= 13)
+}
+
+fun isBlank(text: String): Bool {
+    for (c in text) { if (!_space(c)) { return false } }
+    return true
+}
+
+fun isNotBlank(text: String): Bool {
+    return !isBlank(text)
+}
+
+fun trimStart(text: String): String {
+    var first = 0
+    while (first < len(text) && _space(text[first])) { first++ }
+    return text[first:]
+}
+
+fun trimEnd(text: String): String {
+    var end = len(text)
+    while (end > 0 && _space(text[end - 1])) { end-- }
+    return text[:end]
+}
+
+fun removePrefix(text: String, prefix: String): String {
+    if (startsWith(text, prefix)) { return text[len(prefix):] }
+    return text[:]
+}
+
+fun removeSuffix(text: String, suffix: String): String {
+    if (endsWith(text, suffix)) { return text[:len(text) - len(suffix)] }
+    return text[:]
+}
+
+fun findLast(text: String, part: String): Int {
+    const size = len(part)
+    if (size == 0) { return len(text) }
+    var i = len(text) - size
+    while (i >= 0) {
+        if (text[i] == part[0]) {
+            var j = size - 1
+            while (j > 0 && text[i + j] == part[j]) { j-- }
+            if (j == 0) { return i }
+        }
+        i--
+    }
+    return -1
+}
+
+fun substringBefore(text: String, delimiter: String): String {
+    const at = find(text, delimiter)
+    if (at < 0) { return text[:] }
+    return text[:at]
+}
+
+fun substringAfter(text: String, delimiter: String): String {
+    const at = find(text, delimiter)
+    if (at < 0) { return text[:] }
+    return text[at + len(delimiter):]
+}
+
+fun substringBeforeLast(text: String, delimiter: String): String {
+    const at = findLast(text, delimiter)
+    if (at < 0) { return text[:] }
+    return text[:at]
+}
+
+fun substringAfterLast(text: String, delimiter: String): String {
+    const at = findLast(text, delimiter)
+    if (at < 0) { return text[:] }
+    return text[at + len(delimiter):]
+}
+
+fun replaceFirst(text: String, part: String, replacement: String): String {
+    assert(len(part) > 0)
+    const at = find(text, part)
+    if (at < 0) { return text[:] }
+    return text[:at] + replacement + text[at + len(part):]
+}
+
+fun parseIntOr(text: String, fallback: Int): Int {
+    if (!isInt(text)) { return fallback }
+    return parseInt(text)
+}
+
+fun reversedText(text: String): String {
+    val result = text[:]
+    reverseInPlace(result)
+    return result
+}
+
+fun padStart(text: String, width: Int, fillChar: Int = 32) {
+    assert(width >= 0)
+    if (width <= len(text)) { return text[:] }
+    val result = alloc(width)
+    for (i in 0 ..< width - len(text)) { result[i] = fillChar }
+    copyInto(result, width - len(text), text, 0, len(text))
+    return result
+}
+
+fun padEnd(text: String, width: Int, fillChar: Int = 32) {
+    assert(width >= 0)
+    if (width <= len(text)) { return text[:] }
+    val result = alloc(width)
+    copyInto(result, 0, text, 0, len(text))
+    for (i in len(text) ..< width) { result[i] = fillChar }
+    return result
+}
+
+// Split on non-overlapping delimiters, retaining empty fields at either end.
+fun splitText(text: String, delimiter: String) {
+    const matches = countMatches(text, delimiter)
+    val parts = alloc(matches + 1)
+    var first = 0
+    for (i in 0 ..< matches) {
+        val at = findFrom(text, delimiter, first)
+        parts[i] = text[first:at]
+        first = at + len(delimiter)
+    }
+    parts[matches] = text[first:]
+    return parts
+}
+
+fun words(text: String) {
+    var total = 0
+    var inside = false
+    for (c in text) {
+        if (_space(c)) { inside = false }
+        else if (!inside) { total++; inside = true }
+    }
+    val parts = alloc(total)
+    var i = 0
+    for (k in 0 ..< total) {
+        while (_space(text[i])) { i++ }
+        val start = i
+        while (i < len(text) && !_space(text[i])) { i++ }
+        parts[k] = text[start:i]
+    }
+    return parts
+}
+
+// CRLF is one separator. Keep the empty final line of a terminated input.
+fun lines(text: String) {
+    var total = 1
+    for ((i, c) in text) {
+        if (c == 13 || (c == 10 && (i == 0 || text[i - 1] != 13))) { total++ }
+    }
+    val parts = alloc(total)
+    var first = 0
+    var k = 0
+    var i = 0
+    while (i < len(text)) {
+        val c = text[i]
+        if (c == 10 || c == 13) {
+            parts[k] = text[first:i]
+            k++
+            if (c == 13 && i + 1 < len(text) && text[i + 1] == 10) { i++ }
+            first = i + 1
+        }
+        i++
+    }
+    parts[k] = text[first:]
+    return parts
+}
+
+fun joinText(parts: Array<String>, separator: String) {
+    var size = 0
+    for ((i, part) in parts) {
+        if (i > 0) {
+            assert(len(separator) <= 2147483647 - size)
+            size += len(separator)
+        }
+        assert(len(part) <= 2147483647 - size)
+        size += len(part)
+    }
+    val result = alloc(size)
+    var offset = 0
+    for ((i, part) in parts) {
+        if (i > 0) {
+            copyInto(result, offset, separator, 0, len(separator))
+            offset += len(separator)
+        }
+        copyInto(result, offset, part, 0, len(part))
+        offset += len(part)
+    }
+    return result
+}

@@ -92,4 +92,70 @@ class StringMethodsTest {
             }
         }
     }
+
+    @Test fun whitespaceAndLineEndingsRetainOnlyTheIntendedFields() = both("""
+        fun main(): Int {
+            assert(" \t\n\r".isBlank())
+            assert("🌍".isNotBlank())
+            assertEq(" a \t".trimStart(), "a \t")
+            assertEq(" a \t".trimEnd(), " a")
+            assertEq(" \t ".words().size, 0)
+            assertEq(" \t a  🌍 b \n".words().joinText("::"), "a::🌍::b")
+            assertEq("".lines().size, 1)
+            assertEq("a\r\nb\rc\n\n".lines().joinText("|"), "a|b|c||")
+            assertEq("".words().joinText(","), "")
+            val words: Array<String> = " one two three ".words()
+            return words.map { it.length }.sum()
+        }
+    """, 11)
+
+    @Test fun multiCodePointDelimitersAndCopies() = both("""
+        fun main(): Int {
+            val s = "🌍-a🌍-🌍-b🌍-"
+            val pieces: Array<String> = s.splitText("🌍-")
+            assertEq(pieces.size, 5)
+            assertEq(pieces.joinText("🌍-"), s)
+            assertEq("aaaaa".splitText("aa").joinText("|"), "||a")
+            assertEq("aaa".findLast("aa"), 1)
+            assertEq("🌍a".findLast(""), 2)
+            assertEq("abc".findLast("abcd"), -1)
+            assertEq("a/b/c".substringBefore("/"), "a")
+            assertEq("a/b/c".substringAfter("/"), "b/c")
+            assertEq("a/b/c".substringBeforeLast("/"), "a/b")
+            assertEq("a/b/c".substringAfterLast("/"), "c")
+            assertEq("a/b".substringAfterLast("?"), "a/b")
+            assertEq("abc".substringAfter(""), "abc")
+            assertEq("ababa".replaceFirst("aba", "🌍"), "🌍ba")
+            assertEq("aa".replaceFirst("x", "z"), "aa")
+            val copy = s.removePrefix("x")
+            copy[0] = 'q'
+            assertEq(s[0], '🌍')
+            return s.removePrefix("🌍-").removeSuffix("🌍-").length
+        }
+    """, 6)
+
+    @Test fun paddingReversalAndFallbackParsing() = both("""
+        fun main(): Int {
+            assertEq("a🌍".padStart(4), "  a🌍")
+            assertEq("a🌍".padEnd(3, '🌍'), "a🌍🌍")
+            assertEq("abc".padEnd(1), "abc")
+            assertEq("abc".padStart(width = 4, fillChar = '0'), "0abc")
+            assertEq("🌍ab".reversedText(), "ba🌍")
+            assertEq("2147483648".parseIntOr(-7), -7)
+            assertEq("-2147483648".parseIntOr(1), -2147483648)
+            return "oops".parseIntOr(20) + "+22".parseIntOr(0)
+        }
+    """, 42)
+
+    @Test fun invalidDelimitersSizesAndTypesFailPredictably() {
+        for (opt in listOf(false, true)) {
+            for (expr in listOf("splitText(\"\")", "padStart(-1)", "padEnd(-1)", "replaceFirst(\"\", \"x\")")) {
+                val code = VmCompiler(opt).compile("fun main(): Int = len(\"abc\".$expr)")
+                assertFailsWith<IllegalStateException>(expr) { vm.run(code) }
+            }
+            for (expr in listOf("[1].joinText(\",\")", "\"s\".splitText(2)", "\"42\".parseIntOr(true)")) {
+                assertFailsWith<IllegalArgumentException>(expr) { VmCompiler(opt).compile("fun main() = $expr") }
+            }
+        }
+    }
 }

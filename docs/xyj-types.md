@@ -220,3 +220,24 @@ fun main(): Int { val a = alloc(1000); return a[100:900].size }
 ### 搜索步数对照
 
 在 Linux JDK 17 下对改动前后的 `fun main(): Int = find(arg(0), arg(1))` 使用相同的 `run -O1 --stats`。第一个参数为 1024 个 a 加一个 b，第二个参数为 63 个 a 加一个 b。返回下标均为 961，堆峰值均为 1091 个槽，解释器步数由 1056314 降至 19331。此例多数候选的末字符不同，首尾均相同时仍可能需要逐个比较内部字符。步数不代表实际耗时。
+
+### 分隔、清洗与组合
+
+下列函数可以使用方法形式，也可把接收者作为首个参数直接调用。默认无需导入。如果显式导入整个 `std:text` 后出现同名冲突，可以使用 `import "std:text" as txt`。完整示例见[日志清洗](../examples/logs/README.md)。
+
+| 调用 | 返回与边界 |
+| --- | --- |
+| `s.isBlank()`、`s.isNotBlank()` | 空串视为空白。空白包括空格以及码点 9 到 13 |
+| `s.trimStart()`、`s.trimEnd()` | 只去掉一端的 ASCII 空白 |
+| `s.removePrefix(p)`、`s.removeSuffix(p)` | 最多去掉一次。未命中时仍返回副本 |
+| `s.findLast(p)` | 返回最后一次匹配的码点下标，可以重叠。未找到返回 -1，空模式返回长度 |
+| `s.substringBefore(d)`、`s.substringAfter(d)` | 返回首个分隔符之前或之后的内容，找不到时返回全文副本 |
+| `s.substringBeforeLast(d)`、`s.substringAfterLast(d)` | 同上，选取最后一次匹配。空分隔符首次匹配在开头，末次在结尾 |
+| `s.replaceFirst(p, r)` | 只替换第一处，模式不能为空 |
+| `s.parseIntOr(fallback)` | 允许正负号，非法整数及 32 位溢出返回备用值。参数按普通调用求值 |
+| `s.reversedText()` | 按 Unicode 码点逆序，不识别组合字素 |
+| `s.padStart(width, fillChar)`、`s.padEnd(width, fillChar)` | 用单个码点从左或右补齐，默认空格。宽度非负，不截断原文 |
+| `s.splitText(d)` | 按非空字符串从左向右不重叠分割，保留首尾和相邻空字段 |
+| `s.words()` | 按连续 ASCII 空白分词，忽略空字段 |
+| `s.lines()` | 识别 LF、CR 和 CRLF，保留末尾空行。空串得到一个空行 |
+| `parts.joinText(separator)` | 将 `Array<String>` 用字符串连接，空数组得到空串 |

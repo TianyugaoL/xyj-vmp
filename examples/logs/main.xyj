@@ -1,0 +1,28 @@
+fun main(): Int {
+    var row = 0
+    var kept = 0
+    var errors = 0
+    var invalid = 0
+    while (true) {
+        val raw = readlnOrNull()
+        if (raw == null) { break }
+        row++
+        val line = raw.trim()
+        if (line.isBlank() || line.startsWith("#")) { continue }
+        val level = line.substringBefore("|").trim().upperAscii()
+        val detail = line.substringAfter("|").trim()
+        if ("|" !in line || detail.isBlank() || level !in ["INFO", "WARN", "ERROR"]) {
+            println("invalid line $row")
+            invalid++
+            continue
+        }
+        if (level == "INFO") { continue }
+        if (level == "ERROR") { errors++ }
+        val label = level.padEnd(5)
+        val message = detail.words().joinText(" ")
+        println("$label | $message")
+        kept++
+    }
+    println("kept=$kept errors=$errors invalid=$invalid")
+    return 0
+}
