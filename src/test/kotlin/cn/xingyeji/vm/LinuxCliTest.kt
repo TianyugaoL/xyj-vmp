@@ -221,7 +221,7 @@ class LinuxCliTest {
         try {
             val sample = invoke("disassemble", "examples/vmflow/sample.vmasm").single()
             val catalog = VmCode.entries.mapIndexed { i, op ->
-                (2 * i).toString() + ": $op" + if (op.hasOperand) " 0" else ""
+                (2 * i).toString() + ": $op" + if (op.hasOperand) " ${op.operandKind.range?.first ?: 0}" else ""
             }.joinToString("\n")
             for (level in listOf("-O0", "-O1")) {
                 val app = dir.resolve("flow$level.xyjar").path
@@ -230,6 +230,7 @@ class LinuxCliTest {
                     invoke("run", "--quiet", app, "--", *options, stdin = input)
                 assertContains(analyze(catalog).first(), "instructions=" + VmCode.entries.size)
                 assertEquals(listOf("instruction 1: invalid operand -1 for LOAD"), analyze("0: LOAD -1"))
+                assertEquals(listOf("instruction 1: invalid operand 0 for SLICE"), analyze("0: SLICE 0"))
                 val boundaries = listOf(
                     "FRAME 256", "CLEAR 256", "INVOKE 255", "GLOAD 255", "GSTORE 255",
                     "PUSH -2147483648", "ADDI -1", "LOAD 2147483647", "RET"

@@ -189,3 +189,24 @@ fun main(): Int { val a = alloc(1000); return old(a, 100, 900).size }
 ```kotlin
 fun main(): Int { val a = alloc(1000); return a[100:900].size }
 ```
+
+## 集合函数
+
+`std:functional` 提供以下泛型操作，支持直接调用和数组方法调用。两种写法如 `take(values, 3)` 与 `values.take(3)` 等价。返回的新数组只复制外层，元素保持原类型。查看[滑动窗口统计](../examples/windows/README.md)了解完整输入处理。
+
+| 数组方法 | 行为 |
+| --- | --- |
+| `take(n)`、`drop(n)` | 保留或跳过前 n 项，n 超过长度时按长度处理 |
+| `takeLast(n)`、`dropLast(n)` | 从末尾保留或去掉 n 项，保持原顺序。四个计数方法都拒绝负数 |
+| `reversed()` | 返回逆序副本 |
+| `takeWhile { ... }`、`dropWhile { ... }` | 保留或跳过满足条件的连续前缀，在首次不满足时停止 |
+| `indexOfFirst { ... }`、`indexOfLast { ... }` | 分别从头、从尾查找，命中立即停止，未命中返回 -1 |
+| `none { ... }` | 无元素满足谓词时为真，空数组也为真 |
+| `filterNot { ... }`、`filterIndexed { i, x -> ... }` | 前者保留谓词为假的元素，后者按索引和值筛选，索引从 0 开始 |
+| `foldIndexed(seed) { i, acc, x -> ... }` | 从初值依次累积，空数组返回初值 |
+| `reduce { acc, x -> ... }` | 首元素作为初值，空数组触发断言 |
+| `zipWith(other) { x, y -> ... }` | 按位置组合两个数组，长度取较小值，输入和结果元素可为不同类型 |
+| `chunked(size)` | 不重叠分组，保留不足一组的末尾元素 |
+| `windowed(size, step = 1)` | 只保留完整窗口。窗口大小、步长和分组大小必须为正数 |
+
+窗口会一次性分配各组副本。处理大数组时应考虑窗口数量与大小的乘积。筛选和分组使用原生切片，需要支持 `SLICE` 的运行时。

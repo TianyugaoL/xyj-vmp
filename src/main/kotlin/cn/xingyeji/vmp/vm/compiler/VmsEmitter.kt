@@ -7,6 +7,7 @@ import cn.xingyeji.vmp.vm.model.VmLocal
 import cn.xingyeji.vmp.vm.model.VmProgram
 import cn.xingyeji.vmp.vm.model.evaluateBinary
 import cn.xingyeji.vmp.vm.source.Token
+import cn.xingyeji.vmp.vm.source.VmsLibrary
 
 /** Only VMS source passes through this emitter. Hand-written assembly retains its exact addresses. */
 internal class VmsEmitter(private val optimize: Boolean, private val debug: Boolean) {
@@ -428,13 +429,21 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
                 pending[count++] = index
             }
         }
+        // O0 keeps every user instruction, including uncalled functions. Link only the
+        // bundled routines they reference: an unrelated higher-order helper may
+        // otherwise introduce INVOKE arities with no corresponding closure.
+        if (!optimize) {
+            for (i in instructions.indices) {
+                if (instructions[i].source.file !in VmsLibrary.modules) visit(i)
+            }
+        }
         for (root in roots) visit(root)
         while (count > 0) {
             val index = pending[--count]
             if (sharedEntries.isNotEmpty()) sharedEntries[index]?.let(::visit)
             val ins = instructions[index]
             if (ins.target != null && (ins.op != VmCode.CALL || index !in inlined)) visit(ins.arg)
-            if (ins.op != VmCode.RET && ins.op != VmCode.JMP) visit(index + 1)
+            if (ins.op != VmCode.RET && ins.op != VmCode.JMP && index + 1 < size) visit(index + 1)
         }
         return live
     }
@@ -456,7 +465,7 @@ internal class VmsEmitter(private val optimize: Boolean, private val debug: Bool
             }
         }
         val inlined = inlineLoopCalls()
-        val live = if (optimize) reachable(roots, inlined) else BooleanArray(size) { true }
+        val live = reachable(roots, inlined)
         val liveLabels = entries.filterValues { live[it] }
         val liveFunctions = functions.filter { live[it.entryPc] }
         val managed = instructions.indices.any { i ->

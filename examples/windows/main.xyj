@@ -1,0 +1,19 @@
+fun main(): Int {
+    val line = readlnOrNull() ?: ""
+    val parts: Array<String> = split(line, ',')
+    val fields = parts.map { trim(it) }
+    val bad = fields.indexOfFirst { !isInt(it) }
+    if (bad >= 0) {
+        println("Invalid column ${bad + 1}")
+        return 0
+    }
+    val values = fields.map { parseInt(it) }
+    val totals = values.windowed(3).map { it.sum() }
+    val changes = values.drop(1).zipWith(values) { next, prev -> next > prev }
+    val rises = changes.count { it }
+    println("samples=${values.size} rises=$rises")
+    for ((i, total) in totals) {
+        println("window ${i + 1} sum=$total")
+    }
+    return 0
+}

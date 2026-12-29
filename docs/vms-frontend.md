@@ -356,3 +356,7 @@ private class Instruction(
 5. 在 `ReadOnlyExpression` 中支持常量/调试场景（如果该表达式应可用于常量或调试）；
 6. 在 `VmAssembler` 中支持新指令的文本格式；
 7. 更新 [XYJ 语言](vms-language.md)、[VMP 实现](vmp-implementation.md) 和 [XYJ 前端](vms-frontend.md) 文档，并添加编译器、优化器和运行时测试。
+
+### 标准库链接
+
+两档编译都只链接被引用的内置标准库代码。这样可以避免未使用的高阶函数引入程序中没有对应闭包的 `INVOKE` 参数数量。`-O0` 仍保留用户源码中未调用的函数及其标准库依赖，便于调试。标准库内容变化后应重新生成与字节码配套的源码映射。

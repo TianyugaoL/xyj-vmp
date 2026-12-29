@@ -11,7 +11,11 @@ internal object VmsLibrary {
         "map" to "map", "mapIndexed" to "mapIndexed", "filter" to "filter",
         "fold" to "fold", "any" to "any", "all" to "all",
         "sum" to "sum", "sumOf" to "sumOf", "count" to "countWhere"
-    )
+    ) + listOf(
+        "take", "drop", "takeLast", "dropLast", "reversed", "indexOfFirst", "indexOfLast",
+        "none", "takeWhile", "dropWhile", "filterIndexed", "filterNot", "foldIndexed",
+        "reduce", "zipWith", "chunked", "windowed"
+    ).associateWith { it }
 
     // Used by both import discovery and code generation. count() { ... } has a predicate.
     fun isLengthCall(tokens: List<Token>, member: Int): Boolean {
