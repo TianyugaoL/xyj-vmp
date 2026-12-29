@@ -1,0 +1,27 @@
+class Player(val name: String, val score: Int)
+
+fun main(): Int {
+    val rows = tabulate(argc()) { arg(it).split('=') }
+    if (rows.isEmpty()) {
+        println("No players")
+        return 0
+    }
+    for ((i, row) in rows) {
+        if (row.size != 2 || row[0].isBlank() || !row[1].isInt()) {
+            println("Invalid entry ${i + 1}")
+            return 1
+        }
+    }
+    val players = rows.map { Player(it[0].trim(), it[1].parseInt()) }
+    val ranked = players.sortedByDescending { it.score }
+    val (low, high) = ranked.minMaxOf { it.score }
+    val (leaders, rest) = ranked.span { it.score == high }
+    val names = leaders.map { it.name }.joinText(", ")
+    println("range=$low..$high leaders=$names")
+    for ((i, player) in ranked) {
+        val (name, score) = player
+        println("${i + 1}. $name $score")
+    }
+    println("others=${rest.size}")
+    return 0
+}

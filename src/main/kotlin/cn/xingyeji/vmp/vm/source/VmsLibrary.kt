@@ -14,7 +14,10 @@ internal object VmsLibrary {
     ) + listOf(
         "joinText", "take", "drop", "takeLast", "dropLast", "reversed", "indexOfFirst", "indexOfLast",
         "none", "takeWhile", "dropWhile", "filterIndexed", "filterNot", "foldIndexed",
-        "reduce", "zipWith", "chunked", "windowed"
+        "reduce", "zipWith", "chunked", "windowed",
+        "sortedBy", "sortedByDescending", "sorted", "sortedDescending", "isSortedBy",
+        "lowerBoundBy", "upperBoundBy", "lowerBound", "upperBound", "minMaxOf",
+        "minBy", "maxBy", "getOr", "firstOr", "lastOr", "splitAt", "span", "partition"
     ).associateWith { it }
 
     val stringExtensions = listOf(

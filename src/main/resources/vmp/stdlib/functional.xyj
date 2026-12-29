@@ -159,3 +159,191 @@ fun windowed<T>(items: Array<T>, size: Int, step: Int = 1): Array<Array<T>> {
     val count = if (items.size < size) 0 else 1 + (items.size - size) / step
     return tabulate(count) { i -> items[i * step:i * step + size] }
 }
+
+// Merge indices, never subtract keys: both Int extremes are valid scores.
+// Equal keys always come from the left run, including in descending order.
+private fun _stableOrder(keys: Array<Int>, descending: Bool): Array<Int> {
+    val n = keys.size
+    var order = tabulate(n) { it }
+    var scratch = alloc(n)
+    var width = 1
+    while (width < n) {
+        var start = 0
+        while (start < n) {
+            val mid = if (width < n - start) start + width else n
+            val end = if (width < n - mid) mid + width else n
+            var left = start
+            var right = mid
+            for (out in start ..< end) {
+                var useLeft = right == end
+                if (left < mid && right < end) {
+                    val a = keys[order[left]]
+                    val b = keys[order[right]]
+                    useLeft = if (descending) a >= b else a <= b
+                }
+                if (useLeft) {
+                    scratch[out] = order[left]
+                    left++
+                } else {
+                    scratch[out] = order[right]
+                    right++
+                }
+            }
+            start = end
+        }
+        val temp = scratch
+        scratch = order
+        order = temp
+        if (width >= n - width) { break }
+        width += width
+    }
+    return order
+}
+
+private fun _sorted<T>(items: Array<T>, descending: Bool, key: (T) -> Int): Array<T> {
+    val snapshot = items[:]
+    val keys = tabulate(snapshot.size) { i -> key(snapshot[i]) }
+    var i = 1
+    while (i < keys.size) {
+        val a = keys[i - 1]
+        val b = keys[i]
+        if (if (descending) a < b else a > b) { break }
+        i++
+    }
+    if (i >= keys.size) { return snapshot }
+    val order = _stableOrder(keys, descending)
+    return tabulate(snapshot.size) { j -> snapshot[order[j]] }
+}
+
+fun sortedBy<T>(items: Array<T>, key: (T) -> Int): Array<T> {
+    return _sorted(items, false, key)
+}
+
+fun sortedByDescending<T>(items: Array<T>, key: (T) -> Int): Array<T> {
+    return _sorted(items, true, key)
+}
+
+fun sorted(items: Array<Int>): Array<Int> {
+    return sortedBy(items) { it }
+}
+
+fun sortedDescending(items: Array<Int>): Array<Int> {
+    return sortedByDescending(items) { it }
+}
+
+fun isSortedBy<T>(items: Array<T>, key: (T) -> Int): Bool {
+    if (items.size == 0) { return true }
+    var previous = key(items[0])
+    for (i in 1 ..< items.size) {
+        val current = key(items[i])
+        if (current < previous) { return false }
+        previous = current
+    }
+    return true
+}
+
+fun lowerBoundBy<T>(items: Array<T>, value: Int, key: (T) -> Int): Int {
+    var low = 0
+    var high = items.size
+    while (low < high) {
+        val mid = low + (high - low) / 2
+        if (key(items[mid]) < value) { low = mid + 1 } else { high = mid }
+    }
+    return low
+}
+
+fun upperBoundBy<T>(items: Array<T>, value: Int, key: (T) -> Int): Int {
+    var low = 0
+    var high = items.size
+    while (low < high) {
+        val mid = low + (high - low) / 2
+        if (key(items[mid]) <= value) { low = mid + 1 } else { high = mid }
+    }
+    return low
+}
+
+fun lowerBound(items: Array<Int>, value: Int): Int {
+    return lowerBoundBy(items, value) { it }
+}
+
+fun upperBound(items: Array<Int>, value: Int): Int {
+    return upperBoundBy(items, value) { it }
+}
+
+fun minMaxOf<T>(items: Array<T>, key: (T) -> Int): Array<Int> {
+    assert(items.size > 0)
+    var low = key(items[0])
+    var high = low
+    for (i in 1 ..< items.size) {
+        val current = key(items[i])
+        if (current < low) { low = current }
+        if (current > high) { high = current }
+    }
+    return [low, high]
+}
+
+private fun _extreme<T>(items: Array<T>, largest: Bool, key: (T) -> Int): T {
+    assert(items.size > 0)
+    var best = items[0]
+    var score = key(best)
+    for (i in 1 ..< items.size) {
+        val item = items[i]
+        val current = key(item)
+        if (if (largest) current > score else current < score) {
+            best = item
+            score = current
+        }
+    }
+    return best
+}
+
+fun minBy<T>(items: Array<T>, key: (T) -> Int): T {
+    return _extreme(items, false, key)
+}
+
+fun maxBy<T>(items: Array<T>, key: (T) -> Int): T {
+    return _extreme(items, true, key)
+}
+
+fun getOr<T>(items: Array<T>, index: Int, fallback: T): T {
+    if (index in items.indices) { return items[index] }
+    return fallback
+}
+
+fun firstOr<T>(items: Array<T>, fallback: T): T {
+    return getOr(items, 0, fallback)
+}
+
+fun lastOr<T>(items: Array<T>, fallback: T): T {
+    return getOr(items, items.size - 1, fallback)
+}
+
+fun splitAt<T>(items: Array<T>, index: Int): Array<Array<T>> {
+    assert(index >= 0 && index <= items.size)
+    return [items[:index], items[index:]]
+}
+
+fun span<T>(items: Array<T>, predicate: (T) -> Bool): Array<Array<T>> {
+    var i = 0
+    while (i < items.size && predicate(items[i])) { i++ }
+    return splitAt(items, i)
+}
+
+fun partition<T>(items: Array<T>, predicate: (T) -> Bool): Array<Array<T>> {
+    // Write from both ends of one scratch array. Only the rejected group
+    // needs reversing. Predicates run once, in source order.
+    val buffer = items[:]
+    var accepted = 0
+    var end = items.size
+    for (item in items) {
+        if (predicate(item)) {
+            buffer[accepted] = item
+            accepted++
+        } else {
+            end--
+            buffer[end] = item
+        }
+    }
+    val rejected = tabulate(items.size - accepted) { i -> buffer[buffer.size - 1 - i] }
+    return [buffer[:accepted], rejected]
+}
