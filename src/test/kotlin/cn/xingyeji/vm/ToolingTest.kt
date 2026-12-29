@@ -6,6 +6,22 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class ToolingTest {
+    @Test fun typedArrayCatalogFiltersAndSpecializesMethods() {
+        val names = runCli("stdlib", "--methods", "Array<String>")
+        assertContains(names, "std:text Array<String>.joinText(separator: String): String")
+        assertContains(names, "std:functional Array<String>.partition(predicate: (String) -> Bool): Array<Array<String>>")
+        assertTrue(names.none { ".sorted()" in it || ".sum()" in it })
+        val numbers = runCli("stdlib", "--methods", "Array<Int>")
+        assertContains(numbers, "std:functional Array<Int>.sorted(): Array<Int>")
+        assertContains(numbers, "builtin Array<Int>.count(): Int")
+        assertTrue(numbers.none { "joinText" in it })
+        val custom = runCli("stdlib", "--methods", "Array<Player>", "--find", "minBy", "--jsonl").single()
+        assertContains(custom, "Array<Player>.minBy(key: (Player) -> Int): Player")
+        for (bad in listOf("Array<>", "Array<A,B>", "Array<Int", "Array<A>suffix")) {
+            assertFailsWith<IllegalArgumentException> { runCli("stdlib", "--methods", bad) }
+        }
+    }
+
     @Test fun methodCatalogMatchesCompilerNamesAndPreservesOverloads() {
         val strings = runCli("stdlib", "--methods", "String")
         assertContains(strings, "std:text String.splitText(delimiter: String): Array<String>")

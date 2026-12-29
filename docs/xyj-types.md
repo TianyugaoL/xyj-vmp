@@ -249,8 +249,12 @@ fun main(): Int { val a = alloc(1000); return a[100:900].size }
 ```sh
 vmp stdlib --methods String --find split
 vmp stdlib --methods Array --find count
+vmp stdlib --methods 'Array<Player>' --find sorted
+vmp stdlib --methods 'Array<Int>' --jsonl
 vmp stdlib --methods --jsonl
 ```
+
+`Array` 列出所有数组方法。`Array<Type>` 可填一个简单类型名，按元素类型筛选方法并替换签名中的 T。例如 `Array<Player>` 的结果包括 `sortedBy(key: (Player) -> Int)`，不包含只适用于整数数组的 `sorted()`。尖括号在 shell 中需要加引号。类型名区分大小写，命令不会加载项目或检查自定义类型是否存在，也不解析嵌套类型参数。LSP 对显式标注的数组也会显示代入元素类型后的签名。
 
 目录包括标准库扩展和内置的 `count()`、`isEmpty()`、`isNotEmpty()`。每条 JSON 记录包含 `receiver`、`name`、`module` 和 `signature`。重载分开列出，例如数组可以调用无参 `count()` 或传入谓词。
 

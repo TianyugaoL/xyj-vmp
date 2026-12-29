@@ -34,7 +34,7 @@ internal class VmCli(
         vmp lsp                             Language server over stdio (Python 3)
         vmp --version | -V               Show the build version
         vmp stdlib [MODULE]                List bundled modules or show their functions
-        vmp stdlib --methods [String|Array] [--find NAME] [--jsonl]   List callable methods
+        vmp stdlib --methods [String|Array|Array<Type>] [--find NAME] [--jsonl]   List callable methods
         vmp stdlib --defaults             List functions available without imports
         vmp stdlib --find NAME             Search function names across bundled modules
         vmp assemble <source.vmasm|-> <output.vmp>
@@ -377,16 +377,14 @@ internal class VmCli(
                     require(query.isNotBlank() && !query.startsWith("--")) { "Expected --find NAME" }
                 }
                 else -> {
-                    require(receiver == null && (option.equals("String", true) || option.equals("Array", true))) {
-                        "Usage: vmp stdlib --methods [String|Array] [--find NAME] [--jsonl]"
+                    require(receiver == null) {
+                        "Usage: vmp stdlib --methods [String|Array|Array<Type>] [--find NAME] [--jsonl]"
                     }
                     receiver = option
                 }
             }
         }
-        val matches = VmsLibrary.methods.filter {
-            (receiver == null || it.receiver.equals(receiver, true)) && it.name.contains(query.orEmpty(), true)
-        }
+        val matches = VmsLibrary.methodsFor(receiver).filter { it.name.contains(query.orEmpty(), true) }
         require(matches.isNotEmpty()) { "No method matching '$query'" }
         for (method in matches) {
             if (json) {

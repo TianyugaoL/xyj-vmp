@@ -468,7 +468,7 @@ vmp pkg init | add NAME PATH.xyj | remove NAME | list | check | diff | graph ENT
 vmp fmt [--check|--write] <file.xyj|->
 vmp lsp
 vmp stdlib [MODULE]
-vmp stdlib --methods [String|Array] [--find NAME] [--jsonl]
+vmp stdlib --methods [String|Array|Array<Type>] [--find NAME] [--jsonl]
 vmp stdlib --defaults
 vmp stdlib --find NAME
 vmp assemble <source.vmasm|-> <output.vmp>

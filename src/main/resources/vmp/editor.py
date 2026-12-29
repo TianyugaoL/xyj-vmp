@@ -343,8 +343,14 @@ def receiver_methods(prefix, entries):
         if kind.split("<")[0] != method["receiver"]:
             continue
         signature = method["signature"]
-        if signature.startswith(("Array<Int>.", "Array<String>.")) and not signature.startswith(kind + "."):
-            continue
+        if kind.startswith("Array<"):
+            owner, _, rest = signature.partition(".")
+            if owner == "Array<T>":
+                signature = re.sub(r"\bT\b", lambda _: kind[6:-1], signature)
+            elif owner == "Array":
+                signature = kind + "." + rest
+            elif owner != kind:
+                continue
         result.setdefault(method["name"], []).append(signature)
     if not result:
         return None

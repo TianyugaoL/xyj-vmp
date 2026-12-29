@@ -155,6 +155,7 @@ def verify_editor(vm, work, run):
         return len(second[:index].encode("utf-16-le")) // 2
 
     methods = 'fun main() {\nval s: String = "🌍 hi"\nval a: Array<String> = s.words()\nreturn a.joinText(",").length\n}'
+    pattern = "fun main(): Int {\nval (left, _, right) = [3,4,5]\nreturn left + right\n}"
     messages = [
         ("initialize", {}),
         ("textDocument/didOpen", {"textDocument": {**ref, "text": "fun main() = false + 1;"}}),
@@ -176,6 +177,9 @@ def verify_editor(vm, work, run):
         ("textDocument/completion", {**doc, "position": {"line": 2, "character": methods.splitlines()[2].index("words")}}),
         ("textDocument/hover", {**doc, "position": {"line": 2, "character": methods.splitlines()[2].index("words") + 2}}),
         ("textDocument/completion", {**doc, "position": {"line": 3, "character": 9}}),
+        ("textDocument/didChange", {**doc, "contentChanges": [{"text": pattern}]}),
+        ("textDocument/definition", {**doc, "position": {"line": 2, "character": 15}}),
+        ("textDocument/documentSymbol", doc),
         ("shutdown", {}),
         ("exit", {}),
     ]
@@ -193,7 +197,7 @@ def verify_editor(vm, work, run):
         size = int(header.split(b":")[1])
         require(stream.readline() == b"\r\n", "Bad LSP header")
         replies.append(json.loads(stream.read(size)))
-    require(len(replies) == 21 and replies[1]["params"]["diagnostics"] and
+    require(len(replies) == 24 and replies[1]["params"]["diagnostics"] and
             not replies[2]["params"]["diagnostics"] and "main" in replies[3]["result"]["contents"]["value"]
             and replies[4]["result"]["uri"] == uri and {"label": "main"} in replies[5]["result"]
             and replies[6]["result"][0]["name"] == "main" and replies[7]["result"][0]["newText"].endswith("\n"),
@@ -211,6 +215,11 @@ def verify_editor(vm, work, run):
     require(not replies[16]["params"]["diagnostics"] and "splitText" in text_methods and "chunked" not in text_methods
             and "String.words(): Array<String>" in replies[18]["result"]["contents"]["value"]
             and "joinText" in array_methods and "sum" not in array_methods and "trim" not in array_methods, replies[16:])
+    details = {item["label"]: item["detail"] for item in replies[19]["result"]}
+    require("sorted" not in details and "Array<String>.sortedBy(key: (String) -> Int)" in details["sortedBy"], details)
+    require(not replies[20]["params"]["diagnostics"] and
+            replies[21]["result"]["range"]["start"] == {"line": 1, "character": pattern.splitlines()[1].index("right")}
+            and [item["name"] for item in replies[22]["result"]] == ["main", "left", "right"], replies[20:])
     dep.write_text("public fun value() = 0;")
     diff = run(vm, "pkg", "diff", status=1, diagnostic="differ from xyj.lock")
     require(len(diff) == 1 and "actual=" in diff[0], diff)
@@ -299,6 +308,10 @@ def verify(root, work, d8):
     listing = run(vm, "disassemble", flow / "sample.vmasm")
     analysis = run(vm, "run", "--quiet", flow / "vmflow.xyjar", stdin="\n".join(listing))
     require(analysis and analysis[-1] == "unreachable pc=10..10", analysis)
+    ranking = examples / "ranking/main.xyj"
+    run(vm, "fmt", "--check", ranking)
+    entry = run(vm, "stdlib", "--methods", "Array<Player>", "--find", "maxBy", "--jsonl")
+    require(json.loads(entry[0])["signature"] == "Array<Player>.maxBy(key: (Player) -> Int): Player", entry)
     logs = examples / "logs/main.xyj"
     log_input = (logs.parent / "input.txt").read_text(encoding="utf-8")
     log_output = ["WARN  | retry in 2s", "ERROR | 服务 unavailable 🌍 | status=503", "invalid line 5",
@@ -329,6 +342,18 @@ def verify(root, work, d8):
         for data, expected in (("Li\n山\n", "Li 山 (3)"), ("Li\n", "Missing name"), ("\n山\n", "Missing name")):
             output = run(vm, "run", level, "--quiet", "--verify-refs", "--verify-assigned", guards, stdin=data)
             require(output == [expected], output)
+        ranking_app = work / f"ranking{level}.xyjar"
+        run(vm, "compile", level, ranking, ranking_app)
+        for program, flags in ((ranking, [level]), (ranking_app, [])):
+            for args, expected in (
+                (["甲=93", "Ada=100", "Bob=100", "Kei=-8"], ["range=-8..100 leaders=Ada, Bob", "1. Ada 100",
+                    "2. Bob 100", "3. 甲 93", "4. Kei -8", "others=2"]),
+                ([], ["No players"]),
+                (["Ada=20", "Bob=oops"], ["Invalid entry 2"]),
+            ):
+                output = run(vm, "run", *flags, "--quiet", "--verify-refs", "--verify-assigned", "--check-heap",
+                             program, "--", *args)
+                require(output == expected, output)
         log_app = work / f"logs{level}.xyjar"
         run(vm, "compile", level, logs, log_app)
         for program, flags in ((logs, [level]), (log_app, [])):

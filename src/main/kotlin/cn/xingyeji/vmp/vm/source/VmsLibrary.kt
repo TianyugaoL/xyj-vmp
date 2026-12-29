@@ -84,6 +84,30 @@ internal object VmsLibrary {
 
     data class Method(val receiver: String, val name: String, val module: String, val signature: String)
 
+    private val arrayQuery = Regex("""(?i:Array)<([A-Za-z_][A-Za-z_0-9]*)>""")
+    private val elementParameter = Regex("""\bT\b""")
+
+    fun methodsFor(receiver: String?): List<Method> {
+        if (receiver == null) return methods
+        if (receiver.equals("Array", true) || receiver.equals("String", true)) {
+            return methods.filter { it.receiver.equals(receiver, true) }
+        }
+        val element = requireNotNull(arrayQuery.matchEntire(receiver)) {
+            "Expected String, Array or Array<Type> (for example Array<Int>)"
+        }.groupValues[1]
+        val concrete = "Array<$element>"
+        return methods.mapNotNull { method ->
+            if (method.receiver != "Array") return@mapNotNull null
+            val signature = when (method.signature.substringBefore('.')) {
+                "Array" -> concrete + method.signature.removePrefix("Array")
+                "Array<T>" -> elementParameter.replace(method.signature, element)
+                concrete -> method.signature
+                else -> return@mapNotNull null
+            }
+            method.copy(receiver = concrete, signature = signature)
+        }
+    }
+
     // Bundled extension declarations have a single-line signature. Their first
     // parameter is the receiver and the remaining parameters keep their source spelling.
     val methods: List<Method> by lazy {

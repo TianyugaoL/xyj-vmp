@@ -84,6 +84,15 @@ fun main() {
 
 `val` 绑定只读，`var` 可重新赋值。普通双引号字符串支持变量和表达式插值。没有返回语句的块函数默认返回 0。命令行会打印入口结果，使用 `run --quiet` 可只看程序输出。
 
+## 解构与排行榜
+
+[同分保序排行榜](examples/ranking/README.md)展示如何用 `sortedByDescending` 稳定排序，用 `val (low, high) = players.minMaxOf { it.score }` 提取最低分和最高分。支持按记录类型查询可用的数组方法。
+
+```powershell
+.\vmp.bat stdlib --methods 'Array<Player>' --find sorted
+.\vmp.bat run --quiet examples/ranking/main.xyj -- 甲=93 Ada=100 Bob=100 Kei=-8
+```
+
 ## 字符串和日志处理
 
 [日志清洗示例](examples/logs/README.md)用 `"|" in line` 检查分隔符，用 `line.substringAfter("|").words().joinText(" ")` 合并消息里的连续空白。支持子串匹配、分词、按行分割和整数解析。详见[字符串方法](docs/xyj-types.md#字符串方法)。
